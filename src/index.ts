@@ -264,7 +264,7 @@ const run = async (): Promise<void> => {
   );
   templateSpinner.stop(
     template.source === "remote"
-      ? "Downloaded pinned template"
+      ? `Downloaded template ${template.commit.slice(0, 7)}`
       : "Using local template"
   );
 

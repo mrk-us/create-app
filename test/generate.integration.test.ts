@@ -1,4 +1,5 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { execFileSync } from "node:child_process";
 import {
   lstat,
   mkdir,
@@ -26,7 +27,6 @@ import {
   resolveTemplatePath,
   runCommand,
   runSkillInstallations,
-  TEMPLATE_COMMIT,
 } from "../src/generate";
 import { setupStatePath } from "../src/setup-files";
 
@@ -227,11 +227,16 @@ describe("template integration", () => {
     expect(await resolveTemplatePath(templateCheckout)).toBe(templateCheckout);
   });
 
-  test("checks out and composes from an exact template commit", async () => {
+  test("checks out and composes from the template branch's latest commit", async () => {
     const checkout = await checkoutTemplate({
-      commit: TEMPLATE_COMMIT,
+      branch: "main",
       repositoryUrl: templateCheckout,
     });
+    const latest = execFileSync("git", ["rev-parse", "main"], {
+      cwd: templateCheckout,
+      encoding: "utf8",
+    }).trim();
+    expect(checkout.source === "remote" && checkout.commit).toBe(latest);
     const destination = join(outputRoot, "downloaded-next-plain");
     try {
       expect(await exists(join(checkout.path, "node_modules"))).toBe(false);

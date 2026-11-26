@@ -20,14 +20,18 @@ export interface GenerateProjectOptions {
   templatePath: string;
 }
 
-export interface TemplateCheckout {
+export type TemplateCheckout = {
   cleanup: () => Promise<void>;
   path: string;
-  source: "local" | "remote";
-}
+} & (
+  | { source: "local" }
+  // The template commit the project was generated from
+  | { commit: string; source: "remote" }
+);
 
 export interface TemplateSource {
-  commit: string;
+  // The branch whose latest commit is the template
+  branch: string;
   repositoryUrl: string;
 }
 
@@ -78,9 +82,10 @@ const PROJECT_PACKAGE_PATHS = [
   join("packages", "backend", "package.json"),
   join("packages", "email", "package.json"),
 ];
-export const TEMPLATE_COMMIT = "0ef17563793d2b4391e7a501f4f5dd5960325692";
+// Projects are generated from the starter's latest commit on main, so a
+// change to the starter reaches new projects without a CLI release
 const DEFAULT_TEMPLATE_SOURCE = {
-  commit: TEMPLATE_COMMIT,
+  branch: "main",
   repositoryUrl: "https://github.com/mrk-us/starter-boilerplate.git",
 } satisfies TemplateSource;
 
@@ -482,26 +487,22 @@ export const checkoutTemplate = async (
       cwd: templatePath,
     });
     await runCommand({
-      command: ["git", "fetch", "--depth=1", "origin", source.commit],
+      command: ["git", "fetch", "--depth=1", "origin", source.branch],
       cwd: templatePath,
     });
     await runCommand({
       command: ["git", "checkout", "--detach", "--quiet", "FETCH_HEAD"],
       cwd: templatePath,
     });
-    const resolvedCommit = await runCommand({
+    const commit = await runCommand({
       command: ["git", "rev-parse", "HEAD"],
       cwd: templatePath,
     });
-    if (resolvedCommit !== source.commit) {
-      throw new Error(
-        `Template commit mismatch. Expected ${source.commit}, received ${resolvedCommit}.`
-      );
-    }
     await validateTemplatePath(templatePath);
     return {
       cleanup: async () =>
         await rm(templatePath, { force: true, recursive: true }),
+      commit,
       path: templatePath,
       source: "remote",
     };
@@ -509,7 +510,7 @@ export const checkoutTemplate = async (
     await rm(templatePath, { force: true, recursive: true });
     const detail = error instanceof Error ? error.message : "Unknown error.";
     throw new Error(
-      `Unable to download template commit ${source.commit}.\n${detail}`,
+      `Unable to download the template from ${source.branch}.\n${detail}`,
       { cause: error }
     );
   }

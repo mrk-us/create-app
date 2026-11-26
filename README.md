@@ -12,8 +12,9 @@ Run the published CLI with:
 bunx @mrk-us/create-app
 ```
 
-The published CLI downloads and verifies the exact starter commit pinned to
-that CLI version. It does not generate from a moving branch.
+The published CLI downloads the latest commit on the starter's `main` branch
+and prints its short hash, so a change to the starter reaches new projects
+without a CLI release.
 
 On the current development machine, activate the installed Node.js 26 runtime
 with:
@@ -38,7 +39,7 @@ CREATE_APP_TEMPLATE_PATH=/Users/markus/Dev/starter-boilerplate bun run dev
 ```
 
 The CLI creates the project in the current directory. Setting
-`CREATE_APP_TEMPLATE_PATH` or passing `--template-path` replaces the pinned
+`CREATE_APP_TEMPLATE_PATH` or passing `--template-path` replaces the downloaded
 download with a local Git checkout for template development.
 
 Use `--skip-install` while iterating on prompts and file composition. It also

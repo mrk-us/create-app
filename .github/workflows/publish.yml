@@ -26,11 +26,11 @@ jobs:
           fetch-depth: 0
           path: create-app
 
-      - name: Check out the pinned template
+      - name: Check out the latest template
         uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
         with:
           path: starter-boilerplate
-          ref: 0ef17563793d2b4391e7a501f4f5dd5960325692
+          ref: main
           repository: mrk-us/starter-boilerplate
 
       - name: Set up Node.js
@@ -48,7 +48,7 @@ jobs:
         run: bun install --frozen-lockfile
         working-directory: create-app
 
-      - name: Install pinned template dependencies
+      - name: Install template dependencies
         run: bun install --frozen-lockfile
         working-directory: starter-boilerplate
 
@@ -66,9 +66,8 @@ jobs:
           if released_commit="$(npm view "${package_name}@${package_version}" gitHead 2>/dev/null)"; then
             echo "publish=false" >> "$GITHUB_OUTPUT"
             echo "${package_name}@${package_version} is already published."
-            # TEMPLATE_COMMIT is in src/generate.ts, so this also covers the template pin.
             if ! git diff --quiet "${released_commit}" HEAD -- src; then
-              echo "::warning::${package_name}@${package_version} is already published, but src/ or the template pin changed since that release. Bump the version in package.json to publish the changes."
+              echo "::warning::${package_name}@${package_version} is already published, but src/ changed since that release. Bump the version in package.json to publish the changes."
             fi
           else
             echo "publish=true" >> "$GITHUB_OUTPUT"

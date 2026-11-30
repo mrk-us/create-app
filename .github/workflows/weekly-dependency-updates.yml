@@ -31,8 +31,9 @@ jobs:
               --repo "$GITHUB_REPOSITORY" \
               --base main \
               --state open \
+              --limit 1000 \
               --json headRefName \
-              --jq 'map(select(.headRefName | startswith("codex/weekly-dependency-updates-"))) | length'
+              --jq 'map(select(.headRefName | (startswith("scheduled/dependency-updates-") or startswith("codex/weekly-dependency-updates-")))) | length'
           )"
 
           if [[ "$open_pr_count" -gt 0 ]]; then
@@ -80,9 +81,10 @@ jobs:
         if: steps.preflight.outputs.should_run == 'true'
         run: |
           set -euo pipefail
-          codex_home="/tmp/codex-home"
-          mkdir -p "$codex_home"
-          cp .github/codex/config.toml "$codex_home/config.toml"
+          # The Linux privilege drop can discard CODEX_HOME but restores HOME.
+          codex_home="$HOME/.codex"
+          mkdir -p -m 700 "$codex_home"
+          install -m 600 .github/codex/config.toml "$codex_home/config.toml"
 
       - name: Update dependencies with Codex
         if: steps.preflight.outputs.should_run == 'true'
@@ -91,7 +93,7 @@ jobs:
         with:
           openai-api-key: ${{ secrets.OPENAI_API_KEY }}
           prompt-file: .github/codex/dependency-updates.md
-          codex-home: /tmp/codex-home
+          codex-home: ~/.codex
           codex-version: 0.149.1
           permission-profile: dependency-updates
           safety-strategy: drop-sudo
@@ -119,7 +121,18 @@ jobs:
 
           git diff --check
 
-          branch="codex/weekly-dependency-updates-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
+          # The desktop updater can open a pull request while this job is running.
+          open_pr_count="$(
+            gh pr list --repo "$GITHUB_REPOSITORY" --base main --state open --limit 1000 \
+              --json headRefName \
+              --jq 'map(select(.headRefName | (startswith("scheduled/dependency-updates-") or startswith("codex/weekly-dependency-updates-")))) | length'
+          )"
+          if [[ "$open_pr_count" -gt 0 ]]; then
+            echo "An automated dependency update pull request opened while this job was running."
+            exit 0
+          fi
+
+          branch="scheduled/dependency-updates-$(date -u +%F)-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
           git switch -c "$branch"
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"

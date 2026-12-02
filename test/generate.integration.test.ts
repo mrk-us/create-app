@@ -82,7 +82,7 @@ describe("template integration", () => {
     const addSkill = (source: string, skill?: string): string =>
       `x --bun skills add ${source}${skill ? ` --skill ${skill}` : ""} --agent claude-code codex --yes`;
     const baseCommands = [
-      addSkill("vercel/turborepo"),
+      addSkill("vercel/turborepo", "turborepo"),
       addSkill("haydenbleasel/ultracite"),
       addSkill("shadcn/ui", "shadcn"),
     ];

@@ -180,8 +180,10 @@ const addSkillsCommand = (source: string, skill?: string): string[] => [
   "--yes",
 ];
 
+// The source also has a skill for adding Turborepo to a repository, which
+// these projects already use.
 const turborepoSkillInstallation = (): SkillInstallation => ({
-  command: addSkillsCommand("vercel/turborepo"),
+  command: addSkillsCommand("vercel/turborepo", "turborepo"),
   expectedPaths: [join(".agents", "skills", "turborepo", "SKILL.md")],
 });
 

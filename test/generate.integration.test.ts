@@ -79,15 +79,15 @@ describe("template integration", () => {
   test("builds skill commands from the selected architecture", () => {
     const commandTexts = (stack: Parameters<typeof projectSkillCommands>[0]) =>
       projectSkillCommands(stack).map((command) => command.slice(1).join(" "));
-    const addSkill = (source: string): string =>
-      `x --bun skills add ${source} --agent claude-code codex --yes`;
+    const addSkill = (source: string, skill?: string): string =>
+      `x --bun skills add ${source}${skill ? ` --skill ${skill}` : ""} --agent claude-code codex --yes`;
     const baseCommands = [
       addSkill("vercel/turborepo"),
       addSkill("haydenbleasel/ultracite"),
+      addSkill("shadcn/ui", "shadcn"),
     ];
     const nextjsCommand = addSkill("vercel/next.js");
     const emptyStack = {
-      clerk: false,
       convex: false,
       nextjs: false,
       resend: false,
@@ -99,10 +99,6 @@ describe("template integration", () => {
     expect(commandTexts({ ...emptyStack, nextjs: true })).toEqual([
       ...baseCommands,
       nextjsCommand,
-    ]);
-    expect(commandTexts({ ...emptyStack, clerk: true })).toEqual([
-      ...baseCommands,
-      addSkill("clerk/skills"),
     ]);
     expect(
       commandTexts({
@@ -118,7 +114,6 @@ describe("template integration", () => {
     ]);
     expect(
       commandTexts({
-        clerk: false,
         convex: true,
         nextjs: true,
         resend: true,
@@ -134,8 +129,8 @@ describe("template integration", () => {
     ]);
   });
 
-  test("detects Clerk from generated package dependencies", async () => {
-    const destination = join(outputRoot, "clerk-stack");
+  test("detects Convex from generated package dependencies", async () => {
+    const destination = join(outputRoot, "convex-stack");
     await mkdir(join(destination, "apps/app"), { recursive: true });
     await writeFile(
       join(destination, "package.json"),
@@ -144,12 +139,11 @@ describe("template integration", () => {
     );
     await writeFile(
       join(destination, "apps/app/package.json"),
-      `${JSON.stringify({ dependencies: { "@clerk/nextjs": "^7.0.0", convex: "^1.0.0" } })}\n`,
+      `${JSON.stringify({ dependencies: { convex: "^1.0.0" } })}\n`,
       "utf8"
     );
 
     expect(await detectProjectSkillStack(destination)).toEqual({
-      clerk: true,
       convex: true,
       nextjs: false,
       resend: false,
@@ -434,7 +428,6 @@ describe("template integration", () => {
     expect(electronBuilder).toContain("appId: com.acme-books.app");
     expect(electronBuilder).toContain('productName: "Acme \\"Books\\""');
     expect(await detectProjectSkillStack(destination)).toEqual({
-      clerk: false,
       convex: true,
       nextjs: false,
       resend: true,

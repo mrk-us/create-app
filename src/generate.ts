@@ -46,7 +46,6 @@ interface SkillInstallation {
 }
 
 export interface ProjectSkillStack {
-  clerk: boolean;
   convex: boolean;
   nextjs: boolean;
   resend: boolean;
@@ -167,13 +166,14 @@ export const runCommand = async ({
 
 // With no agent list, a HOME with no agent directory installs for every agent.
 // Claude Code links to the .agents/skills copy that Codex reads directly.
-const addSkillsCommand = (source: string): string[] => [
+const addSkillsCommand = (source: string, skill?: string): string[] => [
   process.execPath,
   "x",
   "--bun",
   "skills",
   "add",
   source,
+  ...(skill ? ["--skill", skill] : []),
   "--agent",
   "claude-code",
   "codex",
@@ -183,6 +183,13 @@ const addSkillsCommand = (source: string): string[] => [
 const turborepoSkillInstallation = (): SkillInstallation => ({
   command: addSkillsCommand("vercel/turborepo"),
   expectedPaths: [join(".agents", "skills", "turborepo", "SKILL.md")],
+});
+
+// packages/ui is a shadcn/ui component library on Base UI in every project.
+// The source also has a Radix-to-Base migration skill these projects don't need.
+const shadcnSkillInstallation = (): SkillInstallation => ({
+  command: addSkillsCommand("shadcn/ui", "shadcn"),
+  expectedPaths: [join(".agents", "skills", "shadcn", "SKILL.md")],
 });
 
 const ultraciteSkillInstallation = (): SkillInstallation => ({
@@ -220,11 +227,6 @@ const workosSkillInstallation = (): SkillInstallation => ({
   expectedPaths: [join(".agents", "skills", "workos", "SKILL.md")],
 });
 
-const clerkSkillInstallation = (): SkillInstallation => ({
-  command: addSkillsCommand("clerk/skills"),
-  expectedPaths: [join(".agents", "skills", "clerk", "SKILL.md")],
-});
-
 const stripeSkillInstallation = (): SkillInstallation => ({
   command: addSkillsCommand("https://docs.stripe.com"),
   expectedPaths: [
@@ -243,15 +245,13 @@ const projectSkillInstallations = (
   const installations = [
     turborepoSkillInstallation(),
     ultraciteSkillInstallation(),
+    shadcnSkillInstallation(),
   ];
   if (stack.nextjs) {
     installations.push(nextjsSkillInstallation());
   }
   if (stack.workos) {
     installations.push(workosSkillInstallation());
-  }
-  if (stack.clerk) {
-    installations.push(clerkSkillInstallation());
   }
   if (stack.stripe) {
     installations.push(stripeSkillInstallation());
@@ -293,7 +293,6 @@ export const detectProjectSkillStack = async (
   }
 
   return {
-    clerk: [...packageNames].some((name) => name.startsWith("@clerk/")),
     convex: packageNames.has("convex"),
     nextjs: packageNames.has("next"),
     resend:

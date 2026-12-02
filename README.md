@@ -78,6 +78,9 @@ The selected architecture adds its own guidance:
   marketing site or product app uses Next.js.
 - Convex runs `bunx convex ai-files install` after provider setup, so the
   committed guidelines, `AGENTS.md` section and Convex skills are current.
+- TanStack Start runs TanStack Intent's `install` in `apps/app`. TanStack ships
+  its skills inside its packages, and Intent adds a block to
+  `apps/app/AGENTS.md` that tells agents how to load them.
 - WorkOS installs `workos/skills`.
 - Stripe installs the skills published by `https://docs.stripe.com`.
 - Resend installs `resend/resend-skills`.

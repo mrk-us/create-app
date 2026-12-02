@@ -13,7 +13,7 @@ bunx @mrk-us/create-app
 ```
 
 Every prompt also has a flag or environment variable, listed by `--help`, so
-an agent can run the CLI without a terminal. [`AGENTS.md`](AGENTS.md) gives
+an agent can run the CLI without a terminal. [`AGENTS.md`](https://github.com/mrk-us/create-app/blob/main/AGENTS.md) gives
 agents the full procedure, including which keys to ask the user for.
 
 The published CLI downloads the latest commit on the starter's `main` branch

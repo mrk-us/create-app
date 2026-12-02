@@ -30,7 +30,7 @@ const unwrapPrompt = <Value>(value: Value | typeof CANCEL_SYMBOL): Value => {
 // Each value names what answers that prompt when no terminal can.
 export const requireTerminal = <Prompts extends object>(
   prompts: Prompts,
-  alternatives: Record<keyof Prompts, string>
+  alternatives: Partial<Record<keyof Prompts, string>>
 ): Prompts =>
   new Proxy(prompts, {
     get: (target, property, receiver) => {

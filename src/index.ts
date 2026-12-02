@@ -30,7 +30,8 @@ import {
 } from "./generate";
 import { runPreflight } from "./preflight";
 import { clackProviderPrompts } from "./provider-prompts";
-import { provisionProject } from "./provision";
+import type { ProviderEnvironment } from "./provision";
+import { provisionProject, takeProviderEnvironment } from "./provision";
 import type { SetupState } from "./setup-files";
 
 const writeLine = (value: string): void => {
@@ -86,11 +87,13 @@ const withResumeHint = async <Result>(
 
 const runProviderSetup = (
   destination: string,
-  assumeYes: boolean
+  assumeYes: boolean,
+  environment: ProviderEnvironment
 ): Promise<SetupState | null> =>
   provisionProject({
     assumeYes,
     destination,
+    environment,
     prompts: clackProviderPrompts,
     report: (message) => log.step(message),
   });
@@ -250,6 +253,7 @@ const run = async (): Promise<void> => {
     return;
   }
 
+  const providerEnvironment = takeProviderEnvironment();
   await runPreflight();
   if (command.kind === "resume") {
     const destination = resolve(command.path);
@@ -263,7 +267,11 @@ const run = async (): Promise<void> => {
       } else {
         await prepareProject(destination, { checks: true, install: true });
       }
-      const providerState = await runProviderSetup(destination, command.yes);
+      const providerState = await runProviderSetup(
+        destination,
+        command.yes,
+        providerEnvironment
+      );
       await finishProject(destination);
       return providerState;
     });
@@ -340,7 +348,9 @@ const run = async (): Promise<void> => {
         "Provider setup skipped"
       );
     } else if (providers.length > 0) {
-      printProviderNotes(await runProviderSetup(destination, command.yes));
+      printProviderNotes(
+        await runProviderSetup(destination, command.yes, providerEnvironment)
+      );
     }
 
     await finishProject(destination, !command.skipInstall);

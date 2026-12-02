@@ -163,8 +163,6 @@ export const clackProviderPrompts = requireTerminal<ProvisionPromptClient>(
     resendApiKey: "CREATE_APP_RESEND_API_KEY",
     resendFromEmail: "RESEND_FROM_EMAIL",
     stripeApiKey: "CREATE_APP_STRIPE_API_KEY",
-    stripeClaimChoice: "CREATE_APP_STRIPE_API_KEY for a Dashboard sandbox",
-    stripeEmail: "CREATE_APP_STRIPE_API_KEY for a Dashboard sandbox",
     stripeSetupMethod: "CREATE_APP_STRIPE_API_KEY",
   }
 );

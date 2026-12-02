@@ -550,17 +550,24 @@ describe("template integration", () => {
 
     await writeFile(generatedFile, "// second\n", "utf8");
     await writeFile(join(destination, "notes.md"), "second\n", "utf8");
-    await mkdir(join(destination, ".agents/skills/convex"), {
-      recursive: true,
-    });
-    await writeFile(
-      join(destination, ".agents/skills/convex/SKILL.md"),
-      "# Convex\n",
-      "utf8"
+    await Promise.all(
+      ["convex", "private-notes"].map(async (skill) => {
+        await mkdir(join(destination, ".agents/skills", skill), {
+          recursive: true,
+        });
+        await writeFile(
+          join(destination, ".agents/skills", skill, "SKILL.md"),
+          `# ${skill}\n`,
+          "utf8"
+        );
+      })
     );
+    await writeFile(join(destination, "AGENTS.md"), "# Agents\n", "utf8");
     expect(await commitProject(destination)).toBe("updated-generated-files");
 
-    expect(await git("status", "--porcelain")).toBe("M notes.md");
+    expect(await git("status", "--porcelain", "--untracked-files=all")).toBe(
+      "M notes.md\n?? .agents/skills/private-notes/SKILL.md"
+    );
     expect(await git("log", "-1", "--format=%s")).toBe(
       "chore: update Convex generated and AI files"
     );

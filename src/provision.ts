@@ -114,10 +114,51 @@ export type CommandExecutor = (
   options: CommandOptions
 ) => Promise<CommandResult>;
 
+/** Provider answers supplied through the environment instead of prompts */
+export interface ProviderEnvironment {
+  convexTeam: string | undefined;
+  resendApiKey: string | undefined;
+  resendFromEmail: string | undefined;
+  stripeApiKey: string | undefined;
+}
+
+const PROVIDER_KEY_VARIABLES = [
+  "CREATE_APP_RESEND_API_KEY",
+  "RESEND_API_KEY",
+  "CREATE_APP_STRIPE_API_KEY",
+];
+
+/**
+ * Reads the provider answers and removes the keys from process.env, so that
+ * installs, checks and other commands never inherit them. Each key reaches
+ * only the provider commands that need it.
+ */
+export const takeProviderEnvironment = (): ProviderEnvironment => {
+  const { env } = process;
+  const environment = {
+    convexTeam: env.CONVEX_TEAM,
+    resendApiKey: env.CREATE_APP_RESEND_API_KEY ?? env.RESEND_API_KEY,
+    resendFromEmail: env.RESEND_FROM_EMAIL,
+    stripeApiKey: env.CREATE_APP_STRIPE_API_KEY?.trim(),
+  };
+  for (const name of PROVIDER_KEY_VARIABLES) {
+    Reflect.deleteProperty(env, name);
+  }
+  return environment;
+};
+
+const NO_PROVIDER_ENVIRONMENT: ProviderEnvironment = {
+  convexTeam: undefined,
+  resendApiKey: undefined,
+  resendFromEmail: undefined,
+  stripeApiKey: undefined,
+};
+
 export interface ProvisionOptions {
   /** Create the listed resources without asking for confirmation */
   assumeYes?: boolean;
   destination: string;
+  environment?: ProviderEnvironment;
   execute?: CommandExecutor;
   /** Whether a person can answer Convex's login prompt */
   interactiveTerminal?: boolean;
@@ -469,10 +510,12 @@ const gitEmail = async (
 
 const collectStripeInputs = async ({
   destination,
+  environment,
   execute,
   prompts,
   state,
 }: {
+  environment: ProviderEnvironment;
   destination: string;
   execute: CommandExecutor;
   prompts: ProvisionPromptClient;
@@ -490,7 +533,7 @@ const collectStripeInputs = async ({
     state.lastFailure?.stage === "stripe.sandbox"
       ? undefined
       : state.stripeSetup;
-  const environmentKey = process.env.CREATE_APP_STRIPE_API_KEY?.trim();
+  const environmentKey = environment.stripeApiKey;
   if (environmentKey && !STRIPE_TEST_KEY_PATTERN.test(environmentKey)) {
     throw new Error(
       "CREATE_APP_STRIPE_API_KEY must be a sandbox test key beginning with rk_test_ or sk_test_."
@@ -505,9 +548,10 @@ const collectStripeInputs = async ({
       join(destination, "packages/backend/.env.local")
     );
     return {
+      // No sandbox exists yet, so a key passed on this run replaces a saved one.
       stripeApiKey:
-        (saved && backendEnv.STRIPE_SECRET_KEY) ??
         environmentKey ??
+        (saved && backendEnv.STRIPE_SECRET_KEY) ??
         (await prompts.stripeApiKey()),
       stripeSetupMethod,
     };
@@ -522,6 +566,7 @@ const collectStripeInputs = async ({
 
 const collectInputs = async ({
   destination,
+  environment,
   execute,
   interactiveTerminal,
   preset,
@@ -529,6 +574,7 @@ const collectInputs = async ({
   state,
 }: {
   destination: string;
+  environment: ProviderEnvironment;
   execute: CommandExecutor;
   interactiveTerminal: boolean;
   preset: GeneratedPreset;
@@ -541,6 +587,11 @@ const collectInputs = async ({
     cwd: destination,
   });
   if (!(isConvexLoggedIn(convexStatusResult) || interactiveTerminal)) {
+    requireSuccess(
+      convexStatusResult,
+      convexStatusCommand,
+      "Convex login check"
+    );
     throw new Error(
       "Convex is not logged in, and its login needs an interactive terminal. Run `bunx convex login` in a terminal, then run create-app again."
     );
@@ -565,7 +616,7 @@ const collectInputs = async ({
   }
   const convexTeam =
     state.convex?.teamSlug ??
-    process.env.CONVEX_TEAM ??
+    environment.convexTeam ??
     // The Convex CLI prints its team list to stderr.
     oneTeamSlug(`${convexStatusResult.stdout}\n${convexStatusResult.stderr}`) ??
     (await prompts.convexTeam());
@@ -582,13 +633,12 @@ const collectInputs = async ({
       join(destination, "packages/backend/.env.local")
     );
     resendApiKey =
-      process.env.CREATE_APP_RESEND_API_KEY ??
-      process.env.RESEND_API_KEY ??
+      environment.resendApiKey ??
       backendEnv.RESEND_API_KEY ??
       (await prompts.resendApiKey());
     resendFromEmail =
       state.providers?.resend?.fromEmail ??
-      process.env.RESEND_FROM_EMAIL ??
+      environment.resendFromEmail ??
       backendEnv.RESEND_FROM_EMAIL ??
       (await prompts.resendFromEmail());
     const listCommand = bunx(
@@ -622,7 +672,13 @@ const collectInputs = async ({
     ...(resendApiKey ? { resendApiKey } : {}),
     ...(resendFromEmail ? { resendFromEmail } : {}),
     ...(preset.selection.payments && !hasStage(state, "stripe.sandbox")
-      ? await collectStripeInputs({ destination, execute, prompts, state })
+      ? await collectStripeInputs({
+          destination,
+          environment,
+          execute,
+          prompts,
+          state,
+        })
       : {}),
   };
 };
@@ -1875,6 +1931,7 @@ const finalEnvironment = async (
 export const provisionProject = async ({
   assumeYes = false,
   destination: destinationInput,
+  environment = NO_PROVIDER_ENVIRONMENT,
   interactiveTerminal = process.stdin.isTTY === true,
   execute: unredactedExecute = executeCommand,
   prompts,
@@ -1906,6 +1963,7 @@ export const provisionProject = async ({
   }
   const inputs = await collectInputs({
     destination,
+    environment,
     execute,
     interactiveTerminal,
     preset,

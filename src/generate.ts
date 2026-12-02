@@ -70,11 +70,14 @@ const ELECTRON_APP_ID_PATTERN = /^appId: com\.starter\.app$/m;
 const ELECTRON_PRODUCT_NAME_PATTERN = /^productName: Starter$/m;
 const WORKSPACE_PATTERN_EDGE_PATTERN = /^\.\/|\/$/g;
 // Provider setup and the Convex AI files can change these after the first commit.
-const CONVEX_OUTPUT_PATHS = [
+const CONVEX_OUTPUT_PATHSPECS = [
   "packages/backend/convex/_generated",
-  ".agents/skills",
-  ".claude/skills",
+  ":(glob).agents/skills/convex*",
+  ":(glob).agents/skills/convex*/**",
+  ":(glob).claude/skills/convex*",
+  ":(glob).claude/skills/convex*/**",
   "skills-lock.json",
+  "AGENTS.md",
 ];
 const PACKAGE_DEPENDENCY_SECTIONS = [
   "dependencies",
@@ -399,17 +402,36 @@ export const isProjectPrepared = async (
 const commitConvexOutput = async (
   destination: string
 ): Promise<CommitProjectResult> => {
-  const existing = await Promise.all(
-    CONVEX_OUTPUT_PATHS.map(async (path) =>
-      (await pathExists(join(destination, path))) ? path : null
-    )
-  );
-  const paths = existing.filter((path) => path !== null);
-  const status = await runCommand({
-    command: ["git", "status", "--porcelain", "--", ...paths],
-    cwd: destination,
-  });
-  if (status.length === 0) {
+  const [tracked, untracked] = await Promise.all([
+    runCommand({
+      command: [
+        "git",
+        "diff",
+        "HEAD",
+        "--name-only",
+        "--no-renames",
+        "-z",
+        "--",
+        ...CONVEX_OUTPUT_PATHSPECS,
+      ],
+      cwd: destination,
+    }),
+    runCommand({
+      command: [
+        "git",
+        "ls-files",
+        "--others",
+        "--exclude-standard",
+        "-z",
+        "--",
+        ...CONVEX_OUTPUT_PATHSPECS,
+      ],
+      cwd: destination,
+    }),
+  ]);
+  // Only the files Convex writes, so other work in the project stays uncommitted.
+  const paths = `${tracked}\0${untracked}`.split("\0").filter(Boolean);
+  if (paths.length === 0) {
     return "already-initialized";
   }
 

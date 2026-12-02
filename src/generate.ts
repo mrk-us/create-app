@@ -42,15 +42,17 @@ interface CommandOptions {
 
 interface SkillInstallation {
   command: string[];
+  /** Directory to run in, relative to the project */
+  cwd?: string;
   expectedPaths: string[];
 }
 
 export interface ProjectSkillStack {
-  clerk: boolean;
   convex: boolean;
   nextjs: boolean;
   resend: boolean;
   stripe: boolean;
+  tanstackIntent: boolean;
   workos: boolean;
 }
 
@@ -167,22 +169,32 @@ export const runCommand = async ({
 
 // With no agent list, a HOME with no agent directory installs for every agent.
 // Claude Code links to the .agents/skills copy that Codex reads directly.
-const addSkillsCommand = (source: string): string[] => [
+const addSkillsCommand = (source: string, skill?: string): string[] => [
   process.execPath,
   "x",
   "--bun",
   "skills",
   "add",
   source,
+  ...(skill ? ["--skill", skill] : []),
   "--agent",
   "claude-code",
   "codex",
   "--yes",
 ];
 
+// The source also has a skill for adding Turborepo to a repository, which
+// these projects already use.
 const turborepoSkillInstallation = (): SkillInstallation => ({
-  command: addSkillsCommand("vercel/turborepo"),
+  command: addSkillsCommand("vercel/turborepo", "turborepo"),
   expectedPaths: [join(".agents", "skills", "turborepo", "SKILL.md")],
+});
+
+// packages/ui is a shadcn/ui component library on Base UI in every project.
+// The source also has a Radix-to-Base migration skill these projects don't need.
+const shadcnSkillInstallation = (): SkillInstallation => ({
+  command: addSkillsCommand("shadcn/ui", "shadcn"),
+  expectedPaths: [join(".agents", "skills", "shadcn", "SKILL.md")],
 });
 
 const ultraciteSkillInstallation = (): SkillInstallation => ({
@@ -220,16 +232,27 @@ const workosSkillInstallation = (): SkillInstallation => ({
   expectedPaths: [join(".agents", "skills", "workos", "SKILL.md")],
 });
 
-const clerkSkillInstallation = (): SkillInstallation => ({
-  command: addSkillsCommand("clerk/skills"),
-  expectedPaths: [join(".agents", "skills", "clerk", "SKILL.md")],
-});
-
 const stripeSkillInstallation = (): SkillInstallation => ({
   command: addSkillsCommand("https://docs.stripe.com"),
   expectedPaths: [
     join(".agents", "skills", "stripe-best-practices", "SKILL.md"),
   ],
+});
+
+// TanStack ships its skills inside its packages and serves them through
+// Intent. The app's package.json allows them, so install needs no terminal,
+// and it runs in apps/app because Bun installs the TanStack packages there.
+const tanstackIntentInstallation = (): SkillInstallation => ({
+  command: [
+    process.execPath,
+    "x",
+    "--bun",
+    "--no-install",
+    "intent",
+    "install",
+  ],
+  cwd: join("apps", "app"),
+  expectedPaths: [],
 });
 
 const resendSkillInstallation = (): SkillInstallation => ({
@@ -243,15 +266,16 @@ const projectSkillInstallations = (
   const installations = [
     turborepoSkillInstallation(),
     ultraciteSkillInstallation(),
+    shadcnSkillInstallation(),
   ];
   if (stack.nextjs) {
     installations.push(nextjsSkillInstallation());
   }
+  if (stack.tanstackIntent) {
+    installations.push(tanstackIntentInstallation());
+  }
   if (stack.workos) {
     installations.push(workosSkillInstallation());
-  }
-  if (stack.clerk) {
-    installations.push(clerkSkillInstallation());
   }
   if (stack.stripe) {
     installations.push(stripeSkillInstallation());
@@ -293,7 +317,6 @@ export const detectProjectSkillStack = async (
   }
 
   return {
-    clerk: [...packageNames].some((name) => name.startsWith("@clerk/")),
     convex: packageNames.has("convex"),
     nextjs: packageNames.has("next"),
     resend:
@@ -304,6 +327,7 @@ export const detectProjectSkillStack = async (
       packageNames.has("stripe") ||
       packageNames.has("@convex-dev/stripe") ||
       [...packageNames].some((name) => name.startsWith("@stripe/")),
+    tanstackIntent: packageNames.has("@tanstack/intent"),
     workos: [...packageNames].some((name) => name.startsWith("@workos-inc/")),
   };
 };
@@ -312,7 +336,10 @@ const runSkillInstallation = async (
   destination: string,
   installation: SkillInstallation
 ): Promise<void> => {
-  await runCommand({ command: installation.command, cwd: destination });
+  await runCommand({
+    command: installation.command,
+    cwd: join(destination, installation.cwd ?? ""),
+  });
   const missingPaths = (
     await Promise.all(
       installation.expectedPaths.map(async (expectedPath) => ({
@@ -342,7 +369,11 @@ export const runSkillInstallations = async (
 
   const failures = await runSkillInstallation(destination, installation).then(
     () => [],
-    () => [installation.command.join(" ")]
+    () => [
+      installation.cwd
+        ? `cd ${installation.cwd} && ${installation.command.join(" ")}`
+        : installation.command.join(" "),
+    ]
   );
   return [
     ...failures,

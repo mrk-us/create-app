@@ -66,8 +66,8 @@ CREATE_APP_TEMPLATE_PATH=/Users/markus/Dev/starter-boilerplate \
 
 ## Project skills and initial commit
 
-Every normal generation installs the official Turborepo and Ultracite skills
-under `.agents/skills`.
+Every normal generation installs the official Turborepo, Ultracite and
+shadcn/ui skills under `.agents/skills`, fresh from their sources.
 
 Install skills from [`mrk-us/skills`](https://github.com/mrk-us/skills) manually
 to choose which skills and versions to use.
@@ -78,8 +78,10 @@ The selected architecture adds its own guidance:
   marketing site or product app uses Next.js.
 - Convex runs `bunx convex ai-files install` after provider setup, so the
   committed guidelines, `AGENTS.md` section and Convex skills are current.
+- TanStack Start runs TanStack Intent's `install` in `apps/app`. TanStack ships
+  its skills inside its packages, and Intent adds a block to
+  `apps/app/AGENTS.md` that tells agents how to load them.
 - WorkOS installs `workos/skills`.
-- Clerk installs `clerk/skills` when the generated dependencies use Clerk.
 - Stripe installs the skills published by `https://docs.stripe.com`.
 - Resend installs `resend/resend-skills`.
 

@@ -64,7 +64,8 @@ const APP_DESCRIPTION_DECLARATION_PATTERN =
   /^export const APP_DESCRIPTION = .*;$/m;
 const BILLING_CONSTANTS_PATH = "packages/backend/convex/billing/constants.ts";
 const STRIPE_LOOKUP_KEY_PATTERN = /"(pro_(?:monthly|yearly))"/g;
-const README_TITLE_PATTERN = /^# Starter monorepo$/m;
+// README.md and AGENTS.md open with the starter's placeholder title.
+const PROJECT_TITLE_PATTERN = /^# Starter monorepo$/m;
 const ELECTRON_APP_ID_PATTERN = /^appId: com\.starter\.app$/m;
 const ELECTRON_PRODUCT_NAME_PATTERN = /^productName: Starter$/m;
 const WORKSPACE_PATTERN_EDGE_PATTERN = /^\.\/|\/$/g;
@@ -90,10 +91,14 @@ const DEFAULT_TEMPLATE_SOURCE = {
 } satisfies TemplateSource;
 
 const PACKAGE_ROOT = resolve(import.meta.dir, "..");
-const biomeBinaryPath = (): string =>
-  resolveSync("@biomejs/biome/bin/biome", import.meta.dir);
-const biomeFormatConfigPath = (): string =>
-  join(PACKAGE_ROOT, "biome.format.json");
+// The package exports map hides bin/, so locate it from package.json.
+const oxfmtBinaryPath = (): string =>
+  join(
+    dirname(resolveSync("oxfmt/package.json", import.meta.dir)),
+    "bin",
+    "oxfmt"
+  );
+const oxfmtConfigPath = (): string => join(PACKAGE_ROOT, "oxfmt.format.mts");
 
 const isJsonObject = (value: unknown): value is JsonObject =>
   typeof value === "object" && value !== null && !Array.isArray(value);
@@ -171,6 +176,11 @@ const turborepoSkillInstallation = (): SkillInstallation => ({
   expectedPaths: [join(".agents", "skills", "turborepo", "SKILL.md")],
 });
 
+const ultraciteSkillInstallation = (): SkillInstallation => ({
+  command: addSkillsCommand("haydenbleasel/ultracite"),
+  expectedPaths: [join(".agents", "skills", "ultracite", "SKILL.md")],
+});
+
 const nextjsSkillInstallation = (): SkillInstallation => ({
   command: addSkillsCommand("vercel/next.js"),
   expectedPaths: [
@@ -221,7 +231,10 @@ const resendSkillInstallation = (): SkillInstallation => ({
 const projectSkillInstallations = (
   stack: ProjectSkillStack
 ): SkillInstallation[] => {
-  const installations = [turborepoSkillInstallation()];
+  const installations = [
+    turborepoSkillInstallation(),
+    ultraciteSkillInstallation(),
+  ];
   if (stack.nextjs) {
     installations.push(nextjsSkillInstallation());
   }
@@ -615,10 +628,10 @@ export const composeProject = async ({
       selectionId(request.selection),
       "--out",
       destination,
-      "--biome-bin",
-      biomeBinaryPath(),
-      "--biome-config",
-      biomeFormatConfigPath(),
+      "--oxfmt-bin",
+      oxfmtBinaryPath(),
+      "--oxfmt-config",
+      oxfmtConfigPath(),
     ],
     cwd: templatePath,
   });
@@ -691,17 +704,21 @@ export const applyProjectNaming = async ({
   });
   await writeFile(configPath, config, "utf8");
 
-  const readmePath = join(destination, "README.md");
-  const readme = await readFile(readmePath, "utf8");
-  await writeFile(
-    readmePath,
-    replaceRequired({
-      contents: readme,
-      label: "README title",
-      pattern: README_TITLE_PATTERN,
-      replacement: `# ${request.displayName}`,
-    }),
-    "utf8"
+  await Promise.all(
+    ["README.md", "AGENTS.md"].map(async (file) => {
+      const path = join(destination, file);
+      const contents = await readFile(path, "utf8");
+      await writeFile(
+        path,
+        replaceRequired({
+          contents,
+          label: `${file} title`,
+          pattern: PROJECT_TITLE_PATTERN,
+          replacement: `# ${request.displayName}`,
+        }),
+        "utf8"
+      );
+    })
   );
 
   const desktopPackagePath = join(destination, "apps/desktop/package.json");
@@ -751,11 +768,10 @@ export const applyProjectNaming = async ({
 
   await runCommand({
     command: [
-      biomeBinaryPath(),
-      "format",
+      oxfmtBinaryPath(),
       "--write",
-      "--config-path",
-      biomeFormatConfigPath(),
+      "--config",
+      oxfmtConfigPath(),
       ...formattedPaths,
     ],
     cwd: destination,

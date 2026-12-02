@@ -8,6 +8,7 @@ describe("CLI arguments", () => {
       skipChecks: false,
       skipInstall: false,
       skipProvision: false,
+      yes: false,
     });
   });
 
@@ -20,6 +21,7 @@ describe("CLI arguments", () => {
       skipInstall: true,
       skipProvision: true,
       templatePath: "/tmp/template",
+      yes: false,
     });
   });
 
@@ -34,14 +36,38 @@ describe("CLI arguments", () => {
       skipChecks: false,
       skipInstall: false,
       skipProvision: true,
+      yes: false,
     });
     expect(parseArgs(["--resume", "./acme-books"])).toEqual({
       kind: "resume",
       path: "./acme-books",
+      yes: false,
     });
     expect(() => parseArgs(["--resume", "./acme", "--skip-checks"])).toThrow(
       "--resume cannot be combined with generation options."
     );
+  });
+
+  test("accepts the answers an agent passes instead of prompts", () => {
+    expect(
+      parseArgs(["--name", "Acme Books", "--preset", "next-stripe", "--yes"])
+    ).toEqual({
+      kind: "create",
+      name: "Acme Books",
+      preset: "next-stripe",
+      skipChecks: false,
+      skipInstall: false,
+      skipProvision: false,
+      yes: true,
+    });
+    expect(parseArgs(["--resume", "./acme-books", "--yes"])).toEqual({
+      kind: "resume",
+      path: "./acme-books",
+      yes: true,
+    });
+    expect(() =>
+      parseArgs(["--resume", "./acme-books", "--preset", "next-plain"])
+    ).toThrow("--resume cannot be combined with generation options.");
   });
 
   test("rejects incomplete and unknown options", () => {

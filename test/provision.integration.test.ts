@@ -3,12 +3,12 @@ import { mkdtemp, readFile, rm, stat } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { PromptCancelledError } from "../src/clack-prompts";
-import { type ProjectRequest, projectSlug } from "../src/domain";
+import type { ProjectRequest } from "../src/domain";
+import { projectSlug } from "../src/domain";
 import { applyProjectNaming, composeProject } from "../src/generate";
 import type { ProvisionPromptClient } from "../src/provider-prompts";
+import type { CommandExecutor, CommandOptions } from "../src/provision";
 import {
-  type CommandExecutor,
-  type CommandOptions,
   convexCommand,
   executeCommand,
   provisionProject,
@@ -940,6 +940,7 @@ describe("provider provisioning", () => {
     await provisionProject({
       destination,
       execute,
+      interactiveTerminal: true,
       prompts: prompts(promptCalls),
     });
 
@@ -965,6 +966,7 @@ describe("provider provisioning", () => {
       provisionProject({
         destination,
         execute,
+        interactiveTerminal: true,
         prompts: prompts(promptCalls),
       })
     ).rejects.toThrow("Convex login did not complete");
@@ -973,6 +975,100 @@ describe("provider provisioning", () => {
     expect(await setupState(destination)).toMatchObject({
       lastFailure: { stage: "preflight" },
     });
+  });
+
+  test("asks for a terminal login instead of starting one without a terminal", async () => {
+    const destination = await generate("convex-no-terminal");
+    const baseExecutor = createExecutor(destination, [], []);
+    const commands: string[] = [];
+    const execute: CommandExecutor = async (options) => {
+      if (has(options, "login", "status")) {
+        return { exitCode: 0, stderr: "Status: Not logged in", stdout: "" };
+      }
+      if (options.command.at(-1) === "login") {
+        commands.push("login");
+      }
+      return await baseExecutor(options);
+    };
+
+    await expect(
+      provisionProject({
+        destination,
+        execute,
+        interactiveTerminal: false,
+        prompts: prompts([]),
+      })
+    ).rejects.toThrow("Run `bunx convex login` in a terminal");
+    expect(commands).toEqual([]);
+  });
+
+  test("runs from flags and environment values without prompts", async () => {
+    const destination = join(outputRoot, "agent-stripe");
+    await composeProject({
+      destination,
+      request,
+      templatePath: templateCheckout,
+    });
+    await applyProjectNaming({ destination, request });
+    const baseExecutor = createExecutor(destination, [], []);
+    const lookups: string[] = [];
+    // Without a terminal, Convex leaves the AuthKit credentials off .env.local.
+    const execute: CommandExecutor = async (options) => {
+      if (has(options, "env", "get")) {
+        const name = options.command.at(-1) ?? "";
+        lookups.push(name);
+        return successful(
+          name === "WORKOS_API_KEY" ? "sk_test_workos\n" : "client_test\n"
+        );
+      }
+      const result = await baseExecutor(options);
+      if (has(options, "dev", "--once")) {
+        await upsertEnvFile(join(destination, ".env.local"), {
+          WORKOS_API_KEY: "",
+          WORKOS_CLIENT_ID: "",
+        });
+      }
+      return result;
+    };
+    const variables = {
+      CONVEX_TEAM: "agent-team",
+      CREATE_APP_RESEND_API_KEY: "re_agent",
+      CREATE_APP_STRIPE_API_KEY: "rk_test_dashboard",
+      RESEND_FROM_EMAIL: "onboarding@resend.dev",
+    };
+    const previous = Object.fromEntries(
+      Object.keys(variables).map((name) => [name, process.env[name]])
+    );
+    Object.assign(process.env, variables);
+    const promptCalls: string[] = [];
+    const reports: string[] = [];
+    try {
+      await provisionProject({
+        assumeYes: true,
+        destination,
+        execute,
+        prompts: prompts(promptCalls),
+        report: (message) => reports.push(message),
+      });
+    } finally {
+      for (const [name, value] of Object.entries(previous)) {
+        if (value === undefined) {
+          Reflect.deleteProperty(process.env, name);
+        } else {
+          process.env[name] = value;
+        }
+      }
+    }
+
+    expect(promptCalls).toEqual([]);
+    expect(reports[0]).toStartWith("Creating these development resources:");
+    expect(lookups.sort()).toEqual(["WORKOS_API_KEY", "WORKOS_CLIENT_ID"]);
+    expect(
+      await readEnvFile(join(destination, "apps/app/.env.local"))
+    ).toMatchObject({ WORKOS_CLIENT_ID: "client_test" });
+    expect(
+      await readEnvFile(join(destination, "packages/backend/.env.local"))
+    ).toMatchObject({ STRIPE_SECRET_KEY: "rk_test_dashboard" });
   });
 
   test("asks for consent before commands and provider keys", async () => {

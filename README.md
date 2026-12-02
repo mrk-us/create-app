@@ -12,6 +12,10 @@ Run the published CLI with:
 bunx @mrk-us/create-app
 ```
 
+Every prompt also has a flag or environment variable, listed by `--help`, so
+an agent can run the CLI without a terminal. [`AGENTS.md`](AGENTS.md) gives
+agents the full procedure, including which keys to ask the user for.
+
 The published CLI downloads the latest commit on the starter's `main` branch
 and prints its short hash, so a change to the starter reaches new projects
 without a CLI release.
@@ -62,8 +66,8 @@ CREATE_APP_TEMPLATE_PATH=/Users/markus/Dev/starter-boilerplate \
 
 ## Project skills and initial commit
 
-Every normal generation installs the official Turborepo skill under
-`.agents/skills`.
+Every normal generation installs the official Turborepo and Ultracite skills
+under `.agents/skills`.
 
 Install skills from [`mrk-us/skills`](https://github.com/mrk-us/skills) manually
 to choose which skills and versions to use.
@@ -107,7 +111,8 @@ The complete WorkOS, Resend, and Stripe selection does the following:
    supply it as `CREATE_APP_RESEND_API_KEY`.
 5. Asks whether to use a sandbox from the Stripe Dashboard or create a
    temporary claimable sandbox. The Dashboard path is the default. It directs
-   you to the sandbox manager and asks for a sandbox test API key. The
+   you to the sandbox manager and asks for a sandbox test API key, or reads
+   it from `CREATE_APP_STRIPE_API_KEY`. The
    temporary path prints its claim link before setup continues and can switch
    to a Dashboard sandbox if claiming is unavailable.
 6. Adds the Pro product, the `pro_monthly` USD 8 price, the `pro_yearly` USD 80

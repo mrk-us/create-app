@@ -8,10 +8,11 @@ import type {
   ProvisionPromptClient,
   StripeSetupMethod,
 } from "./provider-prompts";
+import { STRIPE_TEST_KEY_PATTERN } from "./provider-prompts";
+import type { SetupState } from "./setup-files";
 import {
   readEnvFile,
   readSetupState,
-  type SetupState,
   upsertEnvFile,
   withTemporaryEnvFile,
   writeSetupState,
@@ -114,8 +115,12 @@ export type CommandExecutor = (
 ) => Promise<CommandResult>;
 
 export interface ProvisionOptions {
+  /** Create the listed resources without asking for confirmation */
+  assumeYes?: boolean;
   destination: string;
   execute?: CommandExecutor;
+  /** Whether a person can answer Convex's login prompt */
+  interactiveTerminal?: boolean;
   prompts: ProvisionPromptClient;
   report?: (message: string) => void;
 }
@@ -485,8 +490,16 @@ const collectStripeInputs = async ({
     state.lastFailure?.stage === "stripe.sandbox"
       ? undefined
       : state.stripeSetup;
+  const environmentKey = process.env.CREATE_APP_STRIPE_API_KEY?.trim();
+  if (environmentKey && !STRIPE_TEST_KEY_PATTERN.test(environmentKey)) {
+    throw new Error(
+      "CREATE_APP_STRIPE_API_KEY must be a sandbox test key beginning with rk_test_ or sk_test_."
+    );
+  }
+  // A key in the environment always belongs to a Dashboard sandbox.
   const stripeSetupMethod =
-    saved?.method ?? (await prompts.stripeSetupMethod());
+    saved?.method ??
+    (environmentKey ? "dashboard" : await prompts.stripeSetupMethod());
   if (stripeSetupMethod === "dashboard") {
     const backendEnv = await readEnvFile(
       join(destination, "packages/backend/.env.local")
@@ -494,6 +507,7 @@ const collectStripeInputs = async ({
     return {
       stripeApiKey:
         (saved && backendEnv.STRIPE_SECRET_KEY) ??
+        environmentKey ??
         (await prompts.stripeApiKey()),
       stripeSetupMethod,
     };
@@ -509,12 +523,14 @@ const collectStripeInputs = async ({
 const collectInputs = async ({
   destination,
   execute,
+  interactiveTerminal,
   preset,
   prompts,
   state,
 }: {
   destination: string;
   execute: CommandExecutor;
+  interactiveTerminal: boolean;
   preset: GeneratedPreset;
   prompts: ProvisionPromptClient;
   state: SetupState;
@@ -524,6 +540,11 @@ const collectInputs = async ({
     command: convexStatusCommand,
     cwd: destination,
   });
+  if (!(isConvexLoggedIn(convexStatusResult) || interactiveTerminal)) {
+    throw new Error(
+      "Convex is not logged in, and its login needs an interactive terminal. Run `bunx convex login` in a terminal, then run create-app again."
+    );
+  }
   if (!isConvexLoggedIn(convexStatusResult)) {
     const loginCommand = convexCommand("login");
     await run(
@@ -684,6 +705,33 @@ const requireEnvValue = (
     throw new Error(`${name} was not written to ${file}.`);
   }
   return value;
+};
+
+// Convex writes the AuthKit credentials to .env.local only when it runs in an
+// interactive terminal, but it always sets them on the deployment.
+const copyWorkosCredentials = async (
+  destination: string,
+  execute: CommandExecutor
+): Promise<void> => {
+  const rootPath = join(destination, ".env.local");
+  const rootEnv = await readEnvFile(rootPath);
+  const missing = ["WORKOS_CLIENT_ID", "WORKOS_API_KEY"].filter(
+    (name) => !rootEnv[name]
+  );
+  if (missing.length === 0) {
+    return;
+  }
+  const values = await Promise.all(
+    missing.map(async (name) => {
+      const value = await run(
+        execute,
+        { command: convexCommand("env", "get", name), cwd: destination },
+        `Convex ${name} lookup`
+      );
+      return [name, value.trim()] as const;
+    })
+  );
+  await upsertEnvFile(rootPath, Object.fromEntries(values));
 };
 
 const syncConvexLocalEnvironment = async ({
@@ -1645,6 +1693,9 @@ const configureConvex = async ({
     },
     state,
   });
+  if (preset.selection.auth) {
+    await copyWorkosCredentials(destination, execute);
+  }
   return await syncConvexLocalEnvironment({ destination, preset });
 };
 
@@ -1822,7 +1873,9 @@ const finalEnvironment = async (
 };
 
 export const provisionProject = async ({
+  assumeYes = false,
   destination: destinationInput,
+  interactiveTerminal = process.stdin.isTTY === true,
   execute: unredactedExecute = executeCommand,
   prompts,
   report = () => undefined,
@@ -1843,7 +1896,10 @@ export const provisionProject = async ({
   await writeSetupState(destination, state);
 
   if (!hasStage(state, "consent")) {
-    if (!(await prompts.confirmProvisioning(provisioningSummary(preset)))) {
+    const summary = provisioningSummary(preset);
+    if (assumeYes) {
+      report(`Creating these development resources:\n${summary}`);
+    } else if (!(await prompts.confirmProvisioning(summary))) {
       throw new PromptCancelledError();
     }
     await completeStage(destination, state, "consent");
@@ -1851,6 +1907,7 @@ export const provisionProject = async ({
   const inputs = await collectInputs({
     destination,
     execute,
+    interactiveTerminal,
     preset,
     prompts,
     state,

@@ -81,7 +81,10 @@ describe("template integration", () => {
       projectSkillCommands(stack).map((command) => command.slice(1).join(" "));
     const addSkill = (source: string): string =>
       `x --bun skills add ${source} --agent claude-code codex --yes`;
-    const turborepoCommand = addSkill("vercel/turborepo");
+    const baseCommands = [
+      addSkill("vercel/turborepo"),
+      addSkill("haydenbleasel/ultracite"),
+    ];
     const nextjsCommand = addSkill("vercel/next.js");
     const convexCommand = "x --bun --no-install convex ai-files install";
     const emptyStack = {
@@ -93,13 +96,13 @@ describe("template integration", () => {
       workos: false,
     };
 
-    expect(commandTexts(emptyStack)).toEqual([turborepoCommand]);
+    expect(commandTexts(emptyStack)).toEqual(baseCommands);
     expect(commandTexts({ ...emptyStack, nextjs: true })).toEqual([
-      turborepoCommand,
+      ...baseCommands,
       nextjsCommand,
     ]);
     expect(commandTexts({ ...emptyStack, clerk: true })).toEqual([
-      turborepoCommand,
+      ...baseCommands,
       addSkill("clerk/skills"),
     ]);
     expect(
@@ -110,7 +113,7 @@ describe("template integration", () => {
         workos: true,
       })
     ).toEqual([
-      turborepoCommand,
+      ...baseCommands,
       convexCommand,
       addSkill("workos/skills"),
       addSkill("resend/resend-skills"),
@@ -125,7 +128,7 @@ describe("template integration", () => {
         workos: true,
       })
     ).toEqual([
-      turborepoCommand,
+      ...baseCommands,
       nextjsCommand,
       convexCommand,
       addSkill("workos/skills"),
@@ -496,6 +499,7 @@ describe("template integration", () => {
 
     const contents = await Promise.all(
       [
+        "AGENTS.md",
         "README.md",
         "apps/desktop/electron-builder.yml",
         "packages/config/src/index.ts",

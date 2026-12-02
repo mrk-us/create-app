@@ -10,13 +10,13 @@ import {
   requiredProviders,
   selectionId,
 } from "./domain";
+import type { CommitProjectResult } from "./generate";
 import {
   applyProjectNaming,
   assertDestinationAvailable,
   assertGeneratedProject,
   assertGitIdentity,
   assertOutsideParentWorkspace,
-  type CommitProjectResult,
   checkProject,
   commitProject,
   composeProject,
@@ -82,8 +82,12 @@ const withResumeHint = async <Result>(
   }
 };
 
-const runProviderSetup = (destination: string): Promise<SetupState | null> =>
+const runProviderSetup = (
+  destination: string,
+  assumeYes: boolean
+): Promise<SetupState | null> =>
   provisionProject({
+    assumeYes,
     destination,
     prompts: clackProviderPrompts,
     report: (message) => log.step(message),
@@ -232,7 +236,7 @@ const run = async (): Promise<void> => {
       } else {
         await prepareProject(destination, { checks: true, install: true });
       }
-      const providerState = await runProviderSetup(destination);
+      const providerState = await runProviderSetup(destination, command.yes);
       await runTasks([commitTask(destination)]);
       return providerState;
     });
@@ -248,7 +252,7 @@ const run = async (): Promise<void> => {
 
   intro("create-app");
 
-  const request = await collectProjectRequest(clackPrompts);
+  const request = await collectProjectRequest(clackPrompts, command);
   const destination = resolve(process.cwd(), request.slug);
   await assertDestinationAvailable(destination);
   await assertOutsideParentWorkspace(destination);
@@ -309,7 +313,7 @@ const run = async (): Promise<void> => {
         "Provider setup skipped"
       );
     } else if (providers.length > 0) {
-      printProviderNotes(await runProviderSetup(destination));
+      printProviderNotes(await runProviderSetup(destination, command.yes));
     }
 
     await runTasks([commitTask(destination, !command.skipInstall)]);

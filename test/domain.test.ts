@@ -1,9 +1,10 @@
 import { describe, expect, test } from "bun:test";
+import type { PromptClient } from "../src/domain";
 import {
   collectProjectRequest,
-  type PromptClient,
   projectSlug,
   requiredProviders,
+  selectionFromId,
   selectionId,
   validateProjectName,
 } from "../src/domain";
@@ -151,9 +152,56 @@ describe("prompt flow", () => {
       "electron",
     ]);
   });
+
+  test("flag answers skip every prompt", async () => {
+    const calls: string[] = [];
+    const request = await collectProjectRequest(
+      promptClient(defaultAnswers, calls),
+      { name: " Acme Books ", preset: "next-auth-electron" }
+    );
+
+    expect(request).toEqual({
+      displayName: "Acme Books",
+      selection: {
+        capability: "auth",
+        electron: true,
+        framework: "next",
+        kind: "product",
+        marketing: false,
+      },
+      slug: "acme-books",
+    });
+    expect(calls).toEqual([]);
+  });
+
+  test("rejects an invalid name flag", async () => {
+    await expect(
+      collectProjectRequest(promptClient(defaultAnswers, []), { name: "!!" })
+    ).rejects.toThrow("--name: Use at least one letter or number.");
+  });
 });
 
 describe("composer mapping", () => {
+  test("parses every template ID back to its selection", () => {
+    const ids = [
+      "marketing-only",
+      ...["next", "tanstack"].flatMap((framework) =>
+        ["plain", "convex", "auth", "stripe"].flatMap((capability) =>
+          ["", "-marketing", "-electron", "-marketing-electron"].map(
+            (suffix) => `${framework}-${capability}${suffix}`
+          )
+        )
+      ),
+    ];
+    for (const id of ids) {
+      expect(selectionId(selectionFromId(id))).toBe(id);
+    }
+    expect(() => selectionFromId("next-electron")).toThrow("Unknown preset");
+    expect(() => selectionFromId("next-plain-electron-marketing")).toThrow(
+      "Unknown preset"
+    );
+  });
+
   test("maps selections to template IDs", () => {
     expect(selectionId({ kind: "marketing-only" })).toBe("marketing-only");
     expect(

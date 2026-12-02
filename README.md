@@ -12,6 +12,10 @@ Run the published CLI with:
 bunx @mrk-us/create-app
 ```
 
+Every prompt also has a flag or environment variable, listed by `--help`, so
+an agent can run the CLI without a terminal. [`AGENTS.md`](https://github.com/mrk-us/create-app/blob/main/AGENTS.md) gives
+agents the full procedure, including which keys to ask the user for.
+
 The published CLI downloads the latest commit on the starter's `main` branch
 and prints its short hash, so a change to the starter reaches new projects
 without a CLI release.
@@ -62,8 +66,8 @@ CREATE_APP_TEMPLATE_PATH=/Users/markus/Dev/starter-boilerplate \
 
 ## Project skills and initial commit
 
-Every normal generation installs the official Turborepo skill under
-`.agents/skills`.
+Every normal generation installs the official Turborepo and Ultracite skills
+under `.agents/skills`.
 
 Install skills from [`mrk-us/skills`](https://github.com/mrk-us/skills) manually
 to choose which skills and versions to use.
@@ -72,7 +76,8 @@ The selected architecture adds its own guidance:
 
 - Next.js installs the skills published by `vercel/next.js` when either the
   marketing site or product app uses Next.js.
-- Convex runs `bunx convex ai-files install`.
+- Convex runs `bunx convex ai-files install` after provider setup, so the
+  committed guidelines, `AGENTS.md` section and Convex skills are current.
 - WorkOS installs `workos/skills`.
 - Clerk installs `clerk/skills` when the generated dependencies use Clerk.
 - Stripe installs the skills published by `https://docs.stripe.com`.
@@ -86,9 +91,9 @@ After project and provider setup completes, the CLI stages every generated
 file and creates the repository's first commit with the message `init` on
 `main`. It also creates a `production` branch at the same commit and leaves
 `main` checked out. If provider setup is interrupted, `--resume` creates the
-commit and both branches after setup finishes. If provider setup on an already
-committed project regenerates Convex files, `--resume` commits them to `main`
-and leaves `production` at `init`.
+commit and both branches after setup finishes. If provider setup or the Convex AI
+files change an already committed project, `--resume` commits those files to
+`main` and leaves `production` at `init`.
 
 ## Development provider setup
 
@@ -107,7 +112,8 @@ The complete WorkOS, Resend, and Stripe selection does the following:
    supply it as `CREATE_APP_RESEND_API_KEY`.
 5. Asks whether to use a sandbox from the Stripe Dashboard or create a
    temporary claimable sandbox. The Dashboard path is the default. It directs
-   you to the sandbox manager and asks for a sandbox test API key. The
+   you to the sandbox manager and asks for a sandbox test API key, or reads
+   it from `CREATE_APP_STRIPE_API_KEY`. The
    temporary path prints its claim link before setup continues and can switch
    to a Dashboard sandbox if claiming is unavailable.
 6. Adds the Pro product, the `pro_monthly` USD 8 price, the `pro_yearly` USD 80

@@ -64,11 +64,21 @@ const APP_DESCRIPTION_DECLARATION_PATTERN =
   /^export const APP_DESCRIPTION = .*;$/m;
 const BILLING_CONSTANTS_PATH = "packages/backend/convex/billing/constants.ts";
 const STRIPE_LOOKUP_KEY_PATTERN = /"(pro_(?:monthly|yearly))"/g;
-const README_TITLE_PATTERN = /^# Starter monorepo$/m;
+// README.md and AGENTS.md open with the starter's placeholder title.
+const PROJECT_TITLE_PATTERN = /^# Starter monorepo$/m;
 const ELECTRON_APP_ID_PATTERN = /^appId: com\.starter\.app$/m;
 const ELECTRON_PRODUCT_NAME_PATTERN = /^productName: Starter$/m;
 const WORKSPACE_PATTERN_EDGE_PATTERN = /^\.\/|\/$/g;
-const CONVEX_GENERATED_PATH = "packages/backend/convex/_generated";
+// Provider setup and the Convex AI files can change these after the first commit.
+const CONVEX_OUTPUT_PATHSPECS = [
+  "packages/backend/convex/_generated",
+  ":(glob).agents/skills/convex*",
+  ":(glob).agents/skills/convex*/**",
+  ":(glob).claude/skills/convex*",
+  ":(glob).claude/skills/convex*/**",
+  "skills-lock.json",
+  "AGENTS.md",
+];
 const PACKAGE_DEPENDENCY_SECTIONS = [
   "dependencies",
   "devDependencies",
@@ -90,10 +100,14 @@ const DEFAULT_TEMPLATE_SOURCE = {
 } satisfies TemplateSource;
 
 const PACKAGE_ROOT = resolve(import.meta.dir, "..");
-const biomeBinaryPath = (): string =>
-  resolveSync("@biomejs/biome/bin/biome", import.meta.dir);
-const biomeFormatConfigPath = (): string =>
-  join(PACKAGE_ROOT, "biome.format.json");
+// The package exports map hides bin/, so locate it from package.json.
+const oxfmtBinaryPath = (): string =>
+  join(
+    dirname(resolveSync("oxfmt/package.json", import.meta.dir)),
+    "bin",
+    "oxfmt"
+  );
+const oxfmtConfigPath = (): string => join(PACKAGE_ROOT, "oxfmt.format.mts");
 
 const isJsonObject = (value: unknown): value is JsonObject =>
   typeof value === "object" && value !== null && !Array.isArray(value);
@@ -171,6 +185,11 @@ const turborepoSkillInstallation = (): SkillInstallation => ({
   expectedPaths: [join(".agents", "skills", "turborepo", "SKILL.md")],
 });
 
+const ultraciteSkillInstallation = (): SkillInstallation => ({
+  command: addSkillsCommand("haydenbleasel/ultracite"),
+  expectedPaths: [join(".agents", "skills", "ultracite", "SKILL.md")],
+});
+
 const nextjsSkillInstallation = (): SkillInstallation => ({
   command: addSkillsCommand("vercel/next.js"),
   expectedPaths: [
@@ -221,12 +240,12 @@ const resendSkillInstallation = (): SkillInstallation => ({
 const projectSkillInstallations = (
   stack: ProjectSkillStack
 ): SkillInstallation[] => {
-  const installations = [turborepoSkillInstallation()];
+  const installations = [
+    turborepoSkillInstallation(),
+    ultraciteSkillInstallation(),
+  ];
   if (stack.nextjs) {
     installations.push(nextjsSkillInstallation());
-  }
-  if (stack.convex) {
-    installations.push(convexSkillInstallation());
   }
   if (stack.workos) {
     installations.push(workosSkillInstallation());
@@ -341,6 +360,11 @@ export const installProjectSkills = async (
   );
 };
 
+// Runs after provider setup, whose Convex pushes can leave the AI files out of
+// date, so the committed project ends with the current ones.
+export const installConvexAiFiles = (destination: string): Promise<string[]> =>
+  runSkillInstallations(destination, [convexSkillInstallation()]);
+
 export const assertGitIdentity = async (destination: string): Promise<void> => {
   try {
     await runCommand({
@@ -375,20 +399,44 @@ export const isProjectPrepared = async (
   (await pathExists(setupStatePath(destination))) ||
   (await countCommits(destination)) !== "0";
 
-// Provider setup can regenerate these tracked files after the first commit.
-const commitConvexGeneratedFiles = async (
+const commitConvexOutput = async (
   destination: string
 ): Promise<CommitProjectResult> => {
-  const status = await runCommand({
-    command: ["git", "status", "--porcelain", "--", CONVEX_GENERATED_PATH],
-    cwd: destination,
-  });
-  if (status.length === 0) {
+  const [tracked, untracked] = await Promise.all([
+    runCommand({
+      command: [
+        "git",
+        "diff",
+        "HEAD",
+        "--name-only",
+        "--no-renames",
+        "-z",
+        "--",
+        ...CONVEX_OUTPUT_PATHSPECS,
+      ],
+      cwd: destination,
+    }),
+    runCommand({
+      command: [
+        "git",
+        "ls-files",
+        "--others",
+        "--exclude-standard",
+        "-z",
+        "--",
+        ...CONVEX_OUTPUT_PATHSPECS,
+      ],
+      cwd: destination,
+    }),
+  ]);
+  // Only the files Convex writes, so other work in the project stays uncommitted.
+  const paths = `${tracked}\0${untracked}`.split("\0").filter(Boolean);
+  if (paths.length === 0) {
     return "already-initialized";
   }
 
   await runCommand({
-    command: ["git", "add", "--", CONVEX_GENERATED_PATH],
+    command: ["git", "add", "--all", "--", ...paths],
     cwd: destination,
   });
   await runCommand({
@@ -397,9 +445,9 @@ const commitConvexGeneratedFiles = async (
       "commit",
       "--no-verify",
       "--message",
-      "chore: update Convex generated files",
+      "chore: update Convex generated and AI files",
       "--",
-      CONVEX_GENERATED_PATH,
+      ...paths,
     ],
     cwd: destination,
   });
@@ -410,7 +458,7 @@ export const commitProject = async (
   destination: string
 ): Promise<CommitProjectResult> => {
   if ((await countCommits(destination)) !== "0") {
-    return await commitConvexGeneratedFiles(destination);
+    return await commitConvexOutput(destination);
   }
 
   const status = await runCommand({
@@ -615,10 +663,10 @@ export const composeProject = async ({
       selectionId(request.selection),
       "--out",
       destination,
-      "--biome-bin",
-      biomeBinaryPath(),
-      "--biome-config",
-      biomeFormatConfigPath(),
+      "--oxfmt-bin",
+      oxfmtBinaryPath(),
+      "--oxfmt-config",
+      oxfmtConfigPath(),
     ],
     cwd: templatePath,
   });
@@ -691,17 +739,21 @@ export const applyProjectNaming = async ({
   });
   await writeFile(configPath, config, "utf8");
 
-  const readmePath = join(destination, "README.md");
-  const readme = await readFile(readmePath, "utf8");
-  await writeFile(
-    readmePath,
-    replaceRequired({
-      contents: readme,
-      label: "README title",
-      pattern: README_TITLE_PATTERN,
-      replacement: `# ${request.displayName}`,
-    }),
-    "utf8"
+  await Promise.all(
+    ["README.md", "AGENTS.md"].map(async (file) => {
+      const path = join(destination, file);
+      const contents = await readFile(path, "utf8");
+      await writeFile(
+        path,
+        replaceRequired({
+          contents,
+          label: `${file} title`,
+          pattern: PROJECT_TITLE_PATTERN,
+          replacement: `# ${request.displayName}`,
+        }),
+        "utf8"
+      );
+    })
   );
 
   const desktopPackagePath = join(destination, "apps/desktop/package.json");
@@ -751,11 +803,10 @@ export const applyProjectNaming = async ({
 
   await runCommand({
     command: [
-      biomeBinaryPath(),
-      "format",
+      oxfmtBinaryPath(),
       "--write",
-      "--config-path",
-      biomeFormatConfigPath(),
+      "--config",
+      oxfmtConfigPath(),
       ...formattedPaths,
     ],
     cwd: destination,

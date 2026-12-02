@@ -10,16 +10,18 @@ import {
   requiredProviders,
   selectionId,
 } from "./domain";
+import type { CommitProjectResult } from "./generate";
 import {
   applyProjectNaming,
   assertDestinationAvailable,
   assertGeneratedProject,
   assertGitIdentity,
   assertOutsideParentWorkspace,
-  type CommitProjectResult,
   checkProject,
   commitProject,
   composeProject,
+  detectProjectSkillStack,
+  installConvexAiFiles,
   installProject,
   installProjectSkills,
   isProjectPrepared,
@@ -28,7 +30,8 @@ import {
 } from "./generate";
 import { runPreflight } from "./preflight";
 import { clackProviderPrompts } from "./provider-prompts";
-import { provisionProject } from "./provision";
+import type { ProviderEnvironment } from "./provision";
+import { provisionProject, takeProviderEnvironment } from "./provision";
 import type { SetupState } from "./setup-files";
 
 const writeLine = (value: string): void => {
@@ -82,9 +85,15 @@ const withResumeHint = async <Result>(
   }
 };
 
-const runProviderSetup = (destination: string): Promise<SetupState | null> =>
+const runProviderSetup = (
+  destination: string,
+  assumeYes: boolean,
+  environment: ProviderEnvironment
+): Promise<SetupState | null> =>
   provisionProject({
+    assumeYes,
     destination,
+    environment,
     prompts: clackProviderPrompts,
     report: (message) => log.step(message),
   });
@@ -97,6 +106,14 @@ const installTask = (destination: string, enabled = true): TaskDefinition => ({
   },
   title: "Installing dependencies",
 });
+
+const warnSkillFailures = (failures: string[]): void => {
+  if (failures.length > 0) {
+    log.warn(
+      `Setup continues without them. To try again, run these from the project directory:\n${failures.join("\n")}`
+    );
+  }
+};
 
 const prepareProject = async (
   destination: string,
@@ -132,24 +149,41 @@ const prepareProject = async (
       title: "Installing project skills",
     },
   ]);
-  if (skillFailures.length > 0) {
-    log.warn(
-      `Setup continues without them. To try again, run these from the project directory:\n${skillFailures.join("\n")}`
-    );
-  }
+  warnSkillFailures(skillFailures);
 };
 
 const COMMIT_RESULTS: Record<CommitProjectResult, string> = {
   "already-initialized": "Initial commit already exists",
   committed: "Committed init",
-  "updated-generated-files": "Committed updated Convex generated files",
+  "updated-generated-files": "Committed updated Convex generated and AI files",
 };
 
-const commitTask = (destination: string, enabled = true): TaskDefinition => ({
-  enabled,
-  run: async () => COMMIT_RESULTS[await commitProject(destination)],
-  title: "Creating initial commit",
-});
+// The Convex AI files install after provider setup, then everything commits.
+const finishProject = async (
+  destination: string,
+  enabled = true
+): Promise<void> => {
+  const { convex } = await detectProjectSkillStack(destination);
+  let aiFileFailures: string[] = [];
+  await runTasks([
+    {
+      enabled: enabled && convex,
+      run: async () => {
+        aiFileFailures = await installConvexAiFiles(destination);
+        return aiFileFailures.length > 0
+          ? "Convex AI files were not installed"
+          : "Installed Convex AI files";
+      },
+      title: "Installing Convex AI files",
+    },
+    {
+      enabled,
+      run: async () => COMMIT_RESULTS[await commitProject(destination)],
+      title: "Creating initial commit",
+    },
+  ]);
+  warnSkillFailures(aiFileFailures);
+};
 
 const printProviderNotes = (state: SetupState | null): void => {
   if (state?.completedStages.includes("workos.webhook")) {
@@ -219,6 +253,7 @@ const run = async (): Promise<void> => {
     return;
   }
 
+  const providerEnvironment = takeProviderEnvironment();
   await runPreflight();
   if (command.kind === "resume") {
     const destination = resolve(command.path);
@@ -232,8 +267,12 @@ const run = async (): Promise<void> => {
       } else {
         await prepareProject(destination, { checks: true, install: true });
       }
-      const providerState = await runProviderSetup(destination);
-      await runTasks([commitTask(destination)]);
+      const providerState = await runProviderSetup(
+        destination,
+        command.yes,
+        providerEnvironment
+      );
+      await finishProject(destination);
       return providerState;
     });
     printProviderNotes(state);
@@ -248,7 +287,7 @@ const run = async (): Promise<void> => {
 
   intro("create-app");
 
-  const request = await collectProjectRequest(clackPrompts);
+  const request = await collectProjectRequest(clackPrompts, command);
   const destination = resolve(process.cwd(), request.slug);
   await assertDestinationAvailable(destination);
   await assertOutsideParentWorkspace(destination);
@@ -309,10 +348,12 @@ const run = async (): Promise<void> => {
         "Provider setup skipped"
       );
     } else if (providers.length > 0) {
-      printProviderNotes(await runProviderSetup(destination));
+      printProviderNotes(
+        await runProviderSetup(destination, command.yes, providerEnvironment)
+      );
     }
 
-    await runTasks([commitTask(destination, !command.skipInstall)]);
+    await finishProject(destination, !command.skipInstall);
   });
 
   const needsResume =

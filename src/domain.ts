@@ -79,13 +79,58 @@ const capabilityFromAnswers = ({
   return "plain";
 };
 
+export const PRESET_FORMAT =
+  "marketing-only or <next|tanstack>-<plain|convex|auth|stripe>[-marketing][-electron]";
+const PRESET_PATTERN =
+  /^(?<framework>next|tanstack)-(?<capability>plain|convex|auth|stripe)(?<marketing>-marketing)?(?<electron>-electron)?$/u;
+const FRAMEWORKS: readonly Framework[] = ["next", "tanstack"];
+const CAPABILITIES: readonly Capability[] = [
+  "plain",
+  "convex",
+  "auth",
+  "stripe",
+];
+
+/** Parses a selection ID such as `next-stripe-marketing`, the inverse of `selectionId`. */
+export const selectionFromId = (id: string): ProjectSelection => {
+  if (id === "marketing-only") {
+    return { kind: "marketing-only" };
+  }
+  const groups = PRESET_PATTERN.exec(id)?.groups;
+  const framework = FRAMEWORKS.find((value) => value === groups?.framework);
+  const capability = CAPABILITIES.find((value) => value === groups?.capability);
+  if (!(groups && framework && capability)) {
+    throw new Error(`Unknown preset: ${id}. Use ${PRESET_FORMAT}.`);
+  }
+  return {
+    capability,
+    electron: groups.electron !== undefined,
+    framework,
+    kind: "product",
+    marketing: groups.marketing !== undefined,
+  };
+};
+
 export const collectProjectRequest = async (
-  prompts: PromptClient
+  prompts: PromptClient,
+  answers: { name?: string; preset?: string } = {}
 ): Promise<ProjectRequest> => {
-  const displayName = (await prompts.projectName()).trim();
+  const nameError =
+    answers.name === undefined ? undefined : validateProjectName(answers.name);
+  if (nameError) {
+    throw new Error(`--name: ${nameError}`);
+  }
+  const displayName = (answers.name ?? (await prompts.projectName())).trim();
   const slug = projectSlug(displayName);
   if (slug.length === 0) {
     throw new Error("Project name did not produce a valid folder name.");
+  }
+  if (answers.preset) {
+    return {
+      displayName,
+      selection: selectionFromId(answers.preset),
+      slug,
+    };
   }
 
   const apps = await prompts.selectApps();

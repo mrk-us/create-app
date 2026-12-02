@@ -4,7 +4,7 @@
   "description": "Create a composable mrk.us application",
   "repository": {
     "type": "git",
-    "url": "https://github.com/mrk-us/create-app"
+    "url": "git+https://github.com/mrk-us/create-app.git"
   },
   "type": "module",
   "bin": {

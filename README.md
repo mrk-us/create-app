@@ -76,7 +76,8 @@ The selected architecture adds its own guidance:
 
 - Next.js installs the skills published by `vercel/next.js` when either the
   marketing site or product app uses Next.js.
-- Convex runs `bunx convex ai-files install`.
+- Convex runs `bunx convex ai-files install` after provider setup, so the
+  committed guidelines, `AGENTS.md` section and Convex skills are current.
 - WorkOS installs `workos/skills`.
 - Clerk installs `clerk/skills` when the generated dependencies use Clerk.
 - Stripe installs the skills published by `https://docs.stripe.com`.
@@ -90,9 +91,9 @@ After project and provider setup completes, the CLI stages every generated
 file and creates the repository's first commit with the message `init` on
 `main`. It also creates a `production` branch at the same commit and leaves
 `main` checked out. If provider setup is interrupted, `--resume` creates the
-commit and both branches after setup finishes. If provider setup on an already
-committed project regenerates Convex files, `--resume` commits them to `main`
-and leaves `production` at `init`.
+commit and both branches after setup finishes. If provider setup or the Convex AI
+files change an already committed project, `--resume` commits those files to
+`main` and leaves `production` at `init`.
 
 ## Development provider setup
 

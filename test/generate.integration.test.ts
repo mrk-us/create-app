@@ -86,7 +86,6 @@ describe("template integration", () => {
       addSkill("haydenbleasel/ultracite"),
     ];
     const nextjsCommand = addSkill("vercel/next.js");
-    const convexCommand = "x --bun --no-install convex ai-files install";
     const emptyStack = {
       clerk: false,
       convex: false,
@@ -114,7 +113,6 @@ describe("template integration", () => {
       })
     ).toEqual([
       ...baseCommands,
-      convexCommand,
       addSkill("workos/skills"),
       addSkill("resend/resend-skills"),
     ]);
@@ -130,7 +128,6 @@ describe("template integration", () => {
     ).toEqual([
       ...baseCommands,
       nextjsCommand,
-      convexCommand,
       addSkill("workos/skills"),
       addSkill("https://docs.stripe.com"),
       addSkill("resend/resend-skills"),
@@ -533,7 +530,7 @@ describe("template integration", () => {
     expect(await exists(join(destination, "installed/SKILL.md"))).toBe(true);
   });
 
-  test("commits only regenerated Convex files after the first commit", async () => {
+  test("commits only Convex output after the first commit", async () => {
     const destination = join(outputRoot, "regenerated-convex-files");
     const generatedFile = join(
       destination,
@@ -553,11 +550,22 @@ describe("template integration", () => {
 
     await writeFile(generatedFile, "// second\n", "utf8");
     await writeFile(join(destination, "notes.md"), "second\n", "utf8");
+    await mkdir(join(destination, ".agents/skills/convex"), {
+      recursive: true,
+    });
+    await writeFile(
+      join(destination, ".agents/skills/convex/SKILL.md"),
+      "# Convex\n",
+      "utf8"
+    );
     expect(await commitProject(destination)).toBe("updated-generated-files");
 
     expect(await git("status", "--porcelain")).toBe("M notes.md");
     expect(await git("log", "-1", "--format=%s")).toBe(
-      "chore: update Convex generated files"
+      "chore: update Convex generated and AI files"
+    );
+    expect(await git("ls-files", ".agents/skills/convex/SKILL.md")).toBe(
+      ".agents/skills/convex/SKILL.md"
     );
     expect(await git("log", "-1", "--format=%s", "production")).toBe("init");
     expect(await commitProject(destination)).toBe("already-initialized");

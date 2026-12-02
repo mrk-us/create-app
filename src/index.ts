@@ -20,6 +20,8 @@ import {
   checkProject,
   commitProject,
   composeProject,
+  detectProjectSkillStack,
+  installConvexAiFiles,
   installProject,
   installProjectSkills,
   isProjectPrepared,
@@ -102,6 +104,14 @@ const installTask = (destination: string, enabled = true): TaskDefinition => ({
   title: "Installing dependencies",
 });
 
+const warnSkillFailures = (failures: string[]): void => {
+  if (failures.length > 0) {
+    log.warn(
+      `Setup continues without them. To try again, run these from the project directory:\n${failures.join("\n")}`
+    );
+  }
+};
+
 const prepareProject = async (
   destination: string,
   { checks, install }: { checks: boolean; install: boolean }
@@ -136,24 +146,41 @@ const prepareProject = async (
       title: "Installing project skills",
     },
   ]);
-  if (skillFailures.length > 0) {
-    log.warn(
-      `Setup continues without them. To try again, run these from the project directory:\n${skillFailures.join("\n")}`
-    );
-  }
+  warnSkillFailures(skillFailures);
 };
 
 const COMMIT_RESULTS: Record<CommitProjectResult, string> = {
   "already-initialized": "Initial commit already exists",
   committed: "Committed init",
-  "updated-generated-files": "Committed updated Convex generated files",
+  "updated-generated-files": "Committed updated Convex generated and AI files",
 };
 
-const commitTask = (destination: string, enabled = true): TaskDefinition => ({
-  enabled,
-  run: async () => COMMIT_RESULTS[await commitProject(destination)],
-  title: "Creating initial commit",
-});
+// The Convex AI files install after provider setup, then everything commits.
+const finishProject = async (
+  destination: string,
+  enabled = true
+): Promise<void> => {
+  const { convex } = await detectProjectSkillStack(destination);
+  let aiFileFailures: string[] = [];
+  await runTasks([
+    {
+      enabled: enabled && convex,
+      run: async () => {
+        aiFileFailures = await installConvexAiFiles(destination);
+        return aiFileFailures.length > 0
+          ? "Convex AI files were not installed"
+          : "Installed Convex AI files";
+      },
+      title: "Installing Convex AI files",
+    },
+    {
+      enabled,
+      run: async () => COMMIT_RESULTS[await commitProject(destination)],
+      title: "Creating initial commit",
+    },
+  ]);
+  warnSkillFailures(aiFileFailures);
+};
 
 const printProviderNotes = (state: SetupState | null): void => {
   if (state?.completedStages.includes("workos.webhook")) {
@@ -237,7 +264,7 @@ const run = async (): Promise<void> => {
         await prepareProject(destination, { checks: true, install: true });
       }
       const providerState = await runProviderSetup(destination, command.yes);
-      await runTasks([commitTask(destination)]);
+      await finishProject(destination);
       return providerState;
     });
     printProviderNotes(state);
@@ -316,7 +343,7 @@ const run = async (): Promise<void> => {
       printProviderNotes(await runProviderSetup(destination, command.yes));
     }
 
-    await runTasks([commitTask(destination, !command.skipInstall)]);
+    await finishProject(destination, !command.skipInstall);
   });
 
   const needsResume =

@@ -24,7 +24,7 @@ The CLI runs without a terminal when every answer arrives as a flag or environme
      bunx @mrk-us/create-app@latest --name "Acme Books" --preset next-stripe-marketing --yes
    ```
 
-   It installs, checks, installs agent skills, sets up providers and commits `init`, which takes several minutes. Done when it prints `Created <name>` and exits 0.
+   It installs, checks, installs agent skills, sets up providers, refreshes the Convex AI files and commits `init`, which takes several minutes. Done when it prints `Created <name>` and exits 0.
 6. **Recover from a failure.** Fix the cause the error names. When the error ends with a `--resume` command, run `bunx @mrk-us/create-app@latest --resume <path> --yes` with the same environment variables; otherwise repeat step 5. Resume from the existing folder every time: `.starter/setup-state.json` records what already exists so nothing is created twice. One failure needs the user: `Cannot provision WorkOS AuthKit in non-interactive mode` means the Convex team has never used AuthKit, so the user runs the resume command once in their own terminal to create the WorkOS team.
 7. **Hand back.** Pass on the notes the CLI printed, which are actions for the user: turning off the WorkOS default emails, claiming a temporary Stripe sandbox, the Resend test sender's limit. Then give the project path and `cd <slug> && bun run dev`.
 

@@ -69,7 +69,13 @@ const PROJECT_TITLE_PATTERN = /^# Starter monorepo$/m;
 const ELECTRON_APP_ID_PATTERN = /^appId: com\.starter\.app$/m;
 const ELECTRON_PRODUCT_NAME_PATTERN = /^productName: Starter$/m;
 const WORKSPACE_PATTERN_EDGE_PATTERN = /^\.\/|\/$/g;
-const CONVEX_GENERATED_PATH = "packages/backend/convex/_generated";
+// Provider setup and the Convex AI files can change these after the first commit.
+const CONVEX_OUTPUT_PATHS = [
+  "packages/backend/convex/_generated",
+  ".agents/skills",
+  ".claude/skills",
+  "skills-lock.json",
+];
 const PACKAGE_DEPENDENCY_SECTIONS = [
   "dependencies",
   "devDependencies",
@@ -238,9 +244,6 @@ const projectSkillInstallations = (
   if (stack.nextjs) {
     installations.push(nextjsSkillInstallation());
   }
-  if (stack.convex) {
-    installations.push(convexSkillInstallation());
-  }
   if (stack.workos) {
     installations.push(workosSkillInstallation());
   }
@@ -354,6 +357,11 @@ export const installProjectSkills = async (
   );
 };
 
+// Runs after provider setup, whose Convex pushes can leave the AI files out of
+// date, so the committed project ends with the current ones.
+export const installConvexAiFiles = (destination: string): Promise<string[]> =>
+  runSkillInstallations(destination, [convexSkillInstallation()]);
+
 export const assertGitIdentity = async (destination: string): Promise<void> => {
   try {
     await runCommand({
@@ -388,12 +396,17 @@ export const isProjectPrepared = async (
   (await pathExists(setupStatePath(destination))) ||
   (await countCommits(destination)) !== "0";
 
-// Provider setup can regenerate these tracked files after the first commit.
-const commitConvexGeneratedFiles = async (
+const commitConvexOutput = async (
   destination: string
 ): Promise<CommitProjectResult> => {
+  const existing = await Promise.all(
+    CONVEX_OUTPUT_PATHS.map(async (path) =>
+      (await pathExists(join(destination, path))) ? path : null
+    )
+  );
+  const paths = existing.filter((path) => path !== null);
   const status = await runCommand({
-    command: ["git", "status", "--porcelain", "--", CONVEX_GENERATED_PATH],
+    command: ["git", "status", "--porcelain", "--", ...paths],
     cwd: destination,
   });
   if (status.length === 0) {
@@ -401,7 +414,7 @@ const commitConvexGeneratedFiles = async (
   }
 
   await runCommand({
-    command: ["git", "add", "--", CONVEX_GENERATED_PATH],
+    command: ["git", "add", "--all", "--", ...paths],
     cwd: destination,
   });
   await runCommand({
@@ -410,9 +423,9 @@ const commitConvexGeneratedFiles = async (
       "commit",
       "--no-verify",
       "--message",
-      "chore: update Convex generated files",
+      "chore: update Convex generated and AI files",
       "--",
-      CONVEX_GENERATED_PATH,
+      ...paths,
     ],
     cwd: destination,
   });
@@ -423,7 +436,7 @@ export const commitProject = async (
   destination: string
 ): Promise<CommitProjectResult> => {
   if ((await countCommits(destination)) !== "0") {
-    return await commitConvexGeneratedFiles(destination);
+    return await commitConvexOutput(destination);
   }
 
   const status = await runCommand({

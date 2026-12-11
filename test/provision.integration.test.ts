@@ -1234,7 +1234,7 @@ describe("provider provisioning", () => {
       },
       schemaVersion: 1,
       selectionId: "tanstack-stripe-marketing-electron",
-      updatedAt: new Date().toISOString(),
+      updatedAt: "2026-01-01T00:00:00.000Z",
     });
     const baseExecutor = createExecutor(destination, [], []);
     const selected: string[] = [];

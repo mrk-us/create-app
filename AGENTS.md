@@ -30,7 +30,8 @@ The CLI runs without a terminal when every answer arrives as a flag or environme
 
 ## Developing create-app
 
-- `bun run validate` - Biome check, typecheck, tests and build.
+- `bun run validate` - Biome and Oxlint checks, typecheck, tests and build.
+- `oxlint-plugin` - Custom Oxlint rules, named `repo/*`, copied from the starter's `packages/oxlint-plugin`, which has their tests. Change them there first.
 - `bun test` composes from a starter checkout at `../starter-boilerplate`. `CREATE_APP_TEMPLATE_PATH=<checkout> bun run dev` runs the CLI against a local starter.
 - `composeProject` in `src/generate.ts` calls the starter's `.starter/compose.ts` with flags the starter must accept. The released CLI always downloads the starter's latest `main`, so a change to those flags ships together with the matching starter change.
 - `oxfmt.format.mts` re-exports Ultracite's Oxfmt preset, so files the CLI writes into a project match that project's own formatting.

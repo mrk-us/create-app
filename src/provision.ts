@@ -176,6 +176,7 @@ interface ProviderInputs {
 }
 
 interface JsonRecord {
+  // oxlint-disable-next-line repo/no-unsafe-dictionary-type -- Parsed JSON, before its shape is checked.
   [key: string]: unknown;
 }
 
@@ -384,18 +385,20 @@ export const convexCommand = (...args: string[]): string[] => [
   ...args,
 ];
 
+const isGeneratedPreset = (value: unknown): value is GeneratedPreset =>
+  isRecord(value) &&
+  isRecord(value.project) &&
+  typeof value.project.displayName === "string" &&
+  typeof value.project.slug === "string" &&
+  isRecord(value.selection);
+
 const readPreset = async (destination: string): Promise<GeneratedPreset> => {
   const path = join(destination, ".starter/preset.json");
   const parsed: unknown = JSON.parse(await readFile(path, "utf8"));
-  if (
-    !(isRecord(parsed) && isRecord(parsed.project)) ||
-    typeof parsed.project.displayName !== "string" ||
-    typeof parsed.project.slug !== "string" ||
-    !isRecord(parsed.selection)
-  ) {
+  if (!isGeneratedPreset(parsed)) {
     throw new Error(`Invalid generated preset: ${path}`);
   }
-  return parsed as unknown as GeneratedPreset;
+  return parsed;
 };
 
 const selectionName = (selection: PresetSelection): string => {

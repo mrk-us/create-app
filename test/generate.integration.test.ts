@@ -92,7 +92,6 @@ describe("template integration", () => {
       nextjs: false,
       resend: false,
       stripe: false,
-      tanstackIntent: false,
       workos: false,
     };
 
@@ -119,13 +118,11 @@ describe("template integration", () => {
         nextjs: true,
         resend: true,
         stripe: true,
-        tanstackIntent: true,
         workos: true,
       })
     ).toEqual([
       ...baseCommands,
       nextjsCommand,
-      "x --bun --no-install intent install",
       addSkill("workos/skills"),
       addSkill("https://docs.stripe.com"),
       addSkill("resend/resend-skills"),
@@ -151,7 +148,6 @@ describe("template integration", () => {
       nextjs: false,
       resend: false,
       stripe: false,
-      tanstackIntent: false,
       workos: false,
     });
   });
@@ -436,7 +432,6 @@ describe("template integration", () => {
       nextjs: false,
       resend: true,
       stripe: false,
-      tanstackIntent: true,
       workos: true,
     });
   });

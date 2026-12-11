@@ -10,6 +10,6 @@
     }
   },
   "files": {
-    "includes": ["!!dist", "!!*.tgz", "!!oxlint-plugin"]
+    "includes": ["!!dist", "!!*.tgz"]
   }
 }

@@ -5,7 +5,7 @@ import { defineConfig } from "oxlint";
 export default defineConfig({
   categories: { correctness: "off" },
   ignorePatterns: ["dist"],
-  jsPlugins: ["./oxlint-plugin/index.ts", "eslint-plugin-regexp"],
+  jsPlugins: ["@mrk-us/oxlint-plugin", "eslint-plugin-regexp"],
   options: {
     reportUnusedDisableDirectives: "error",
   },

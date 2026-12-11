@@ -42,8 +42,6 @@ interface CommandOptions {
 
 interface SkillInstallation {
   command: string[];
-  /** Directory to run in, relative to the project */
-  cwd?: string;
   expectedPaths: string[];
 }
 
@@ -52,7 +50,6 @@ export interface ProjectSkillStack {
   nextjs: boolean;
   resend: boolean;
   stripe: boolean;
-  tanstackIntent: boolean;
   workos: boolean;
 }
 
@@ -239,22 +236,6 @@ const stripeSkillInstallation = (): SkillInstallation => ({
   ],
 });
 
-// TanStack ships its skills inside its packages and serves them through
-// Intent. The app's package.json allows them, so install needs no terminal,
-// and it runs in apps/app because Bun installs the TanStack packages there.
-const tanstackIntentInstallation = (): SkillInstallation => ({
-  command: [
-    process.execPath,
-    "x",
-    "--bun",
-    "--no-install",
-    "intent",
-    "install",
-  ],
-  cwd: join("apps", "app"),
-  expectedPaths: [],
-});
-
 const resendSkillInstallation = (): SkillInstallation => ({
   command: addSkillsCommand("resend/resend-skills"),
   expectedPaths: [join(".agents", "skills", "resend", "SKILL.md")],
@@ -270,9 +251,6 @@ const projectSkillInstallations = (
   ];
   if (stack.nextjs) {
     installations.push(nextjsSkillInstallation());
-  }
-  if (stack.tanstackIntent) {
-    installations.push(tanstackIntentInstallation());
   }
   if (stack.workos) {
     installations.push(workosSkillInstallation());
@@ -327,7 +305,6 @@ export const detectProjectSkillStack = async (
       packageNames.has("stripe") ||
       packageNames.has("@convex-dev/stripe") ||
       [...packageNames].some((name) => name.startsWith("@stripe/")),
-    tanstackIntent: packageNames.has("@tanstack/intent"),
     workos: [...packageNames].some((name) => name.startsWith("@workos-inc/")),
   };
 };
@@ -338,7 +315,7 @@ const runSkillInstallation = async (
 ): Promise<void> => {
   await runCommand({
     command: installation.command,
-    cwd: join(destination, installation.cwd ?? ""),
+    cwd: destination,
   });
   const missingPaths = (
     await Promise.all(
@@ -369,11 +346,7 @@ export const runSkillInstallations = async (
 
   const failures = await runSkillInstallation(destination, installation).then(
     () => [],
-    () => [
-      installation.cwd
-        ? `cd ${installation.cwd} && ${installation.command.join(" ")}`
-        : installation.command.join(" "),
-    ]
+    () => [installation.command.join(" ")]
   );
   return [
     ...failures,

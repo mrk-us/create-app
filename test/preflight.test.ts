@@ -1,5 +1,7 @@
 import { describe, expect, test } from "bun:test";
+
 import { version as bunVersion } from "bun";
+
 import {
   assertSupportedBunVersion,
   assertSupportedNodeVersion,

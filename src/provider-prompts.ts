@@ -7,12 +7,13 @@ import {
   select,
   text,
 } from "@clack/prompts";
+
 import { PromptCancelledError, requireTerminal } from "./clack-prompts";
 
 const CONVEX_DASHBOARD_URL = "https://dashboard.convex.dev/";
 const RESEND_API_KEYS_URL = "https://resend.com/api-keys";
 const STRIPE_DASHBOARD_URL = "https://dashboard.stripe.com/";
-export const STRIPE_TEST_KEY_PATTERN = /^(?:rk_test_|sk_test_)/;
+export const STRIPE_TEST_KEY_PATTERN = /^(?:rk_test_|sk_test_)/u;
 
 export type StripeClaimChoice = "claimed" | "dashboard";
 export type StripeSetupMethod = "claimable" | "dashboard";

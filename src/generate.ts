@@ -1,7 +1,9 @@
 import { lstat, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { dirname, join, relative, resolve } from "node:path";
+import nodePath from "node:path";
+
 import { Glob, resolveSync, spawn } from "bun";
+
 import type { ProjectRequest } from "./domain";
 import { selectionId } from "./domain";
 import { setupStatePath } from "./setup-files";
@@ -58,16 +60,16 @@ export type CommitProjectResult =
   | "committed"
   | "updated-generated-files";
 
-const APP_NAME_DECLARATION_PATTERN = /^export const APP_NAME = .*;$/m;
+const APP_NAME_DECLARATION_PATTERN = /^export const APP_NAME = .*;$/mu;
 const APP_DESCRIPTION_DECLARATION_PATTERN =
-  /^export const APP_DESCRIPTION = .*;$/m;
+  /^export const APP_DESCRIPTION = .*;$/mu;
 const BILLING_CONSTANTS_PATH = "packages/backend/convex/billing/constants.ts";
-const STRIPE_LOOKUP_KEY_PATTERN = /"(pro_(?:monthly|yearly))"/g;
+const STRIPE_LOOKUP_KEY_PATTERN = /"(?<plan>pro_(?:monthly|yearly))"/gu;
 // README.md and AGENTS.md open with the starter's placeholder title.
-const PROJECT_TITLE_PATTERN = /^# Starter monorepo$/m;
-const ELECTRON_APP_ID_PATTERN = /^appId: com\.starter\.app$/m;
-const ELECTRON_PRODUCT_NAME_PATTERN = /^productName: Starter$/m;
-const WORKSPACE_PATTERN_EDGE_PATTERN = /^\.\/|\/$/g;
+const PROJECT_TITLE_PATTERN = /^# Starter monorepo$/mu;
+const ELECTRON_APP_ID_PATTERN = /^appId: com\.starter\.app$/mu;
+const ELECTRON_PRODUCT_NAME_PATTERN = /^productName: Starter$/mu;
+const WORKSPACE_PATTERN_EDGE_PATTERN = /^\.\/|\/$/gu;
 // Provider setup and the Convex AI files can change these after the first commit.
 const CONVEX_OUTPUT_PATHSPECS = [
   "packages/backend/convex/_generated",
@@ -86,10 +88,10 @@ const PACKAGE_DEPENDENCY_SECTIONS = [
 ];
 const PROJECT_PACKAGE_PATHS = [
   "package.json",
-  join("apps", "app", "package.json"),
-  join("apps", "web", "package.json"),
-  join("packages", "backend", "package.json"),
-  join("packages", "email", "package.json"),
+  nodePath.join("apps", "app", "package.json"),
+  nodePath.join("apps", "web", "package.json"),
+  nodePath.join("packages", "backend", "package.json"),
+  nodePath.join("packages", "email", "package.json"),
 ];
 // Projects are generated from the starter's latest commit on main, so a
 // change to the starter reaches new projects without a CLI release
@@ -98,21 +100,22 @@ const DEFAULT_TEMPLATE_SOURCE = {
   repositoryUrl: "https://github.com/mrk-us/starter-boilerplate.git",
 } satisfies TemplateSource;
 
-const PACKAGE_ROOT = resolve(import.meta.dir, "..");
+const PACKAGE_ROOT = nodePath.resolve(import.meta.dir, "..");
 // The package exports map hides bin/, so locate it from package.json.
 const oxfmtBinaryPath = (): string =>
-  join(
-    dirname(resolveSync("oxfmt/package.json", import.meta.dir)),
+  nodePath.join(
+    nodePath.dirname(resolveSync("oxfmt/package.json", import.meta.dir)),
     "bin",
     "oxfmt"
   );
-const oxfmtConfigPath = (): string => join(PACKAGE_ROOT, "oxfmt.format.mts");
+const oxfmtConfigPath = (): string =>
+  nodePath.join(PACKAGE_ROOT, "oxfmt.format.mts");
 
 const isJsonObject = (value: unknown): value is JsonObject =>
   typeof value === "object" && value !== null && !Array.isArray(value);
 
 const readJsonObject = async (path: string): Promise<JsonObject> => {
-  const value: unknown = JSON.parse(await readFile(path, "utf8"));
+  const value: unknown = JSON.parse(await readFile(path, "utf-8"));
   if (!isJsonObject(value)) {
     throw new Error(`Expected a JSON object in ${path}.`);
   }
@@ -123,7 +126,7 @@ const writeJsonObject = async (
   path: string,
   value: JsonObject
 ): Promise<void> => {
-  await writeFile(path, `${JSON.stringify(value, null, 2)}\n`, "utf8");
+  await writeFile(path, `${JSON.stringify(value, null, 2)}\n`, "utf-8");
 };
 
 const pathExists = async (path: string): Promise<boolean> => {
@@ -184,28 +187,43 @@ const addSkillsCommand = (source: string, skill?: string): string[] => [
 // these projects already use.
 const turborepoSkillInstallation = (): SkillInstallation => ({
   command: addSkillsCommand("vercel/turborepo", "turborepo"),
-  expectedPaths: [join(".agents", "skills", "turborepo", "SKILL.md")],
+  expectedPaths: [nodePath.join(".agents", "skills", "turborepo", "SKILL.md")],
 });
 
 // packages/ui is a shadcn/ui component library on Base UI in every project.
 // The source also has a Radix-to-Base migration skill these projects don't need.
 const shadcnSkillInstallation = (): SkillInstallation => ({
   command: addSkillsCommand("shadcn/ui", "shadcn"),
-  expectedPaths: [join(".agents", "skills", "shadcn", "SKILL.md")],
+  expectedPaths: [nodePath.join(".agents", "skills", "shadcn", "SKILL.md")],
 });
 
 const ultraciteSkillInstallation = (): SkillInstallation => ({
   command: addSkillsCommand("haydenbleasel/ultracite"),
-  expectedPaths: [join(".agents", "skills", "ultracite", "SKILL.md")],
+  expectedPaths: [nodePath.join(".agents", "skills", "ultracite", "SKILL.md")],
 });
 
 const nextjsSkillInstallation = (): SkillInstallation => ({
   command: addSkillsCommand("vercel/next.js"),
   expectedPaths: [
-    join(".agents", "skills", "next-cache-components-adoption", "SKILL.md"),
-    join(".agents", "skills", "next-cache-components-optimizer", "SKILL.md"),
-    join(".agents", "skills", "next-dev-loop", "SKILL.md"),
-    join(".agents", "skills", "next-partial-prefetching-adoption", "SKILL.md"),
+    nodePath.join(
+      ".agents",
+      "skills",
+      "next-cache-components-adoption",
+      "SKILL.md"
+    ),
+    nodePath.join(
+      ".agents",
+      "skills",
+      "next-cache-components-optimizer",
+      "SKILL.md"
+    ),
+    nodePath.join(".agents", "skills", "next-dev-loop", "SKILL.md"),
+    nodePath.join(
+      ".agents",
+      "skills",
+      "next-partial-prefetching-adoption",
+      "SKILL.md"
+    ),
   ],
 });
 
@@ -220,25 +238,32 @@ const convexSkillInstallation = (): SkillInstallation => ({
     "install",
   ],
   expectedPaths: [
-    join("packages", "backend", "convex", "_generated", "ai", "guidelines.md"),
+    nodePath.join(
+      "packages",
+      "backend",
+      "convex",
+      "_generated",
+      "ai",
+      "guidelines.md"
+    ),
   ],
 });
 
 const workosSkillInstallation = (): SkillInstallation => ({
   command: addSkillsCommand("workos/skills"),
-  expectedPaths: [join(".agents", "skills", "workos", "SKILL.md")],
+  expectedPaths: [nodePath.join(".agents", "skills", "workos", "SKILL.md")],
 });
 
 const stripeSkillInstallation = (): SkillInstallation => ({
   command: addSkillsCommand("https://docs.stripe.com"),
   expectedPaths: [
-    join(".agents", "skills", "stripe-best-practices", "SKILL.md"),
+    nodePath.join(".agents", "skills", "stripe-best-practices", "SKILL.md"),
   ],
 });
 
 const resendSkillInstallation = (): SkillInstallation => ({
   command: addSkillsCommand("resend/resend-skills"),
-  expectedPaths: [join(".agents", "skills", "resend", "SKILL.md")],
+  expectedPaths: [nodePath.join(".agents", "skills", "resend", "SKILL.md")],
 });
 
 const projectSkillInstallations = (
@@ -278,7 +303,7 @@ export const detectProjectSkillStack = async (
 ): Promise<ProjectSkillStack> => {
   const packageJsons = await Promise.all(
     PROJECT_PACKAGE_PATHS.map(async (relativePath) => {
-      const packagePath = join(destination, relativePath);
+      const packagePath = nodePath.join(destination, relativePath);
       return (await pathExists(packagePath))
         ? await readJsonObject(packagePath)
         : null;
@@ -317,14 +342,13 @@ const runSkillInstallation = async (
     command: installation.command,
     cwd: destination,
   });
-  const missingPaths = (
-    await Promise.all(
-      installation.expectedPaths.map(async (expectedPath) => ({
-        exists: await pathExists(join(destination, expectedPath)),
-        expectedPath,
-      }))
-    )
-  ).filter(({ exists }) => !exists);
+  const expectedPaths = await Promise.all(
+    installation.expectedPaths.map(async (expectedPath) => ({
+      exists: await pathExists(nodePath.join(destination, expectedPath)),
+      expectedPath,
+    }))
+  );
+  const missingPaths = expectedPaths.filter(({ exists }) => !exists);
   if (missingPaths.length > 0) {
     throw new Error(
       `${installation.command.join(" ")} did not install ${missingPaths
@@ -344,10 +368,12 @@ export const runSkillInstallations = async (
     return [];
   }
 
-  const failures = await runSkillInstallation(destination, installation).then(
-    () => [],
-    () => [installation.command.join(" ")]
-  );
+  const failures: string[] = [];
+  try {
+    await runSkillInstallation(destination, installation);
+  } catch {
+    failures.push(installation.command.join(" "));
+  }
   return [
     ...failures,
     ...(await runSkillInstallations(destination, remainingInstallations)),
@@ -497,7 +523,7 @@ const validateTemplatePath = async (templatePath: string): Promise<string> => {
   ];
   const pathResults = await Promise.all(
     requiredPaths.map(async (requiredPath) => ({
-      exists: await pathExists(join(templatePath, requiredPath)),
+      exists: await pathExists(nodePath.join(templatePath, requiredPath)),
       requiredPath,
     }))
   );
@@ -522,13 +548,15 @@ export const resolveTemplatePath = async (
   if (!configuredPath) {
     throw new Error("No local template checkout configured.");
   }
-  return await validateTemplatePath(resolve(configuredPath));
+  return await validateTemplatePath(nodePath.resolve(configuredPath));
 };
 
 export const checkoutTemplate = async (
   source: TemplateSource = DEFAULT_TEMPLATE_SOURCE
 ): Promise<TemplateCheckout> => {
-  const templatePath = await mkdtemp(join(tmpdir(), "create-app-template-"));
+  const templatePath = await mkdtemp(
+    nodePath.join(tmpdir(), "create-app-template-")
+  );
   try {
     await runCommand({
       command: ["git", "init", "--quiet"],
@@ -577,7 +605,7 @@ export const resolveTemplate = async (
   }
   return {
     cleanup: () => Promise.resolve(),
-    path: await validateTemplatePath(resolve(configuredPath)),
+    path: await validateTemplatePath(nodePath.resolve(configuredPath)),
     source: "local",
   };
 };
@@ -593,7 +621,7 @@ export const assertDestinationAvailable = async (
 export const assertGeneratedProject = async (
   destination: string
 ): Promise<void> => {
-  if (!(await pathExists(join(destination, ".starter/preset.json")))) {
+  if (!(await pathExists(nodePath.join(destination, ".starter/preset.json")))) {
     throw new Error(
       `No generated project found at ${destination}. Check the path and try again.`
     );
@@ -605,7 +633,7 @@ const readWorkspacePatterns = async (
 ): Promise<string[] | null> => {
   try {
     const { workspaces } = await readJsonObject(
-      join(directory, "package.json")
+      nodePath.join(directory, "package.json")
     );
     const patterns = isJsonObject(workspaces)
       ? workspaces.packages
@@ -613,7 +641,9 @@ const readWorkspacePatterns = async (
     return Array.isArray(patterns)
       ? patterns
           .filter((pattern) => typeof pattern === "string")
-          .map((pattern) => pattern.replace(WORKSPACE_PATTERN_EDGE_PATTERN, ""))
+          .map((pattern) =>
+            pattern.replaceAll(WORKSPACE_PATTERN_EDGE_PATTERN, "")
+          )
       : null;
   } catch {
     return null;
@@ -633,11 +663,11 @@ const workspaceCovers = (patterns: string[], path: string): boolean => {
 // Bun only considers the nearest ancestor that declares workspaces.
 export const assertOutsideParentWorkspace = async (
   destination: string,
-  directory = dirname(destination)
+  directory = nodePath.dirname(destination)
 ): Promise<void> => {
   const patterns = await readWorkspacePatterns(directory);
   if (patterns) {
-    if (workspaceCovers(patterns, relative(directory, destination))) {
+    if (workspaceCovers(patterns, nodePath.relative(directory, destination))) {
       throw new Error(
         `${destination} is inside the Bun workspace at ${directory}, so bun install would fail. Run create-app outside that workspace, or remove the matching entry from "workspaces" in its package.json.`
       );
@@ -645,7 +675,7 @@ export const assertOutsideParentWorkspace = async (
     return;
   }
 
-  const parent = dirname(directory);
+  const parent = nodePath.dirname(directory);
   if (parent !== directory) {
     await assertOutsideParentWorkspace(destination, parent);
   }
@@ -662,7 +692,7 @@ export const composeProject = async ({
   await runCommand({
     command: [
       process.execPath,
-      join(templatePath, ".starter/compose.ts"),
+      nodePath.join(templatePath, ".starter/compose.ts"),
       "--id",
       selectionId(request.selection),
       "--out",
@@ -699,14 +729,14 @@ const namespaceStripeLookupKeys = async (
   path: string,
   slug: string
 ): Promise<void> => {
-  const contents = await readFile(path, "utf8");
+  const contents = await readFile(path, "utf-8");
   if (contents.match(STRIPE_LOOKUP_KEY_PATTERN)?.length !== 2) {
     throw new Error(`Unable to find the Stripe lookup keys in ${path}.`);
   }
   await writeFile(
     path,
-    contents.replace(STRIPE_LOOKUP_KEY_PATTERN, `"${slug}_$1"`),
-    "utf8"
+    contents.replaceAll(STRIPE_LOOKUP_KEY_PATTERN, `"${slug}_$<plan>"`),
+    "utf-8"
   );
 };
 
@@ -714,12 +744,12 @@ export const applyProjectNaming = async ({
   destination,
   request,
 }: Pick<GenerateProjectOptions, "destination" | "request">): Promise<void> => {
-  const rootPackagePath = join(destination, "package.json");
+  const rootPackagePath = nodePath.join(destination, "package.json");
   const rootPackage = await readJsonObject(rootPackagePath);
   rootPackage.name = request.slug;
   await writeJsonObject(rootPackagePath, rootPackage);
 
-  const presetPath = join(destination, ".starter/preset.json");
+  const presetPath = nodePath.join(destination, ".starter/preset.json");
   const preset = await readJsonObject(presetPath);
   preset.project = {
     displayName: request.displayName,
@@ -727,8 +757,8 @@ export const applyProjectNaming = async ({
   };
   await writeJsonObject(presetPath, preset);
 
-  const configPath = join(destination, "packages/config/src/index.ts");
-  let config = await readFile(configPath, "utf8");
+  const configPath = nodePath.join(destination, "packages/config/src/index.ts");
+  let config = await readFile(configPath, "utf-8");
   config = replaceRequired({
     contents: config,
     label: "APP_NAME declaration",
@@ -741,12 +771,12 @@ export const applyProjectNaming = async ({
     pattern: APP_DESCRIPTION_DECLARATION_PATTERN,
     replacement: `export const APP_DESCRIPTION = ${JSON.stringify(`${request.displayName} application.`)};`,
   });
-  await writeFile(configPath, config, "utf8");
+  await writeFile(configPath, config, "utf-8");
 
   await Promise.all(
     ["README.md", "AGENTS.md"].map(async (file) => {
-      const path = join(destination, file);
-      const contents = await readFile(path, "utf8");
+      const path = nodePath.join(destination, file);
+      const contents = await readFile(path, "utf-8");
       await writeFile(
         path,
         replaceRequired({
@@ -755,12 +785,15 @@ export const applyProjectNaming = async ({
           pattern: PROJECT_TITLE_PATTERN,
           replacement: `# ${request.displayName}`,
         }),
-        "utf8"
+        "utf-8"
       );
     })
   );
 
-  const desktopPackagePath = join(destination, "apps/desktop/package.json");
+  const desktopPackagePath = nodePath.join(
+    destination,
+    "apps/desktop/package.json"
+  );
   const formattedPaths = [
     ".starter/preset.json",
     "package.json",
@@ -772,11 +805,11 @@ export const applyProjectNaming = async ({
     desktopPackage.productName = request.displayName;
     await writeJsonObject(desktopPackagePath, desktopPackage);
 
-    const electronBuilderPath = join(
+    const electronBuilderPath = nodePath.join(
       destination,
       "apps/desktop/electron-builder.yml"
     );
-    const electronBuilder = await readFile(electronBuilderPath, "utf8");
+    const electronBuilder = await readFile(electronBuilderPath, "utf-8");
     const electronBuilderWithAppId = replaceRequired({
       contents: electronBuilder,
       label: "Electron app ID",
@@ -793,12 +826,15 @@ export const applyProjectNaming = async ({
         pattern: ELECTRON_PRODUCT_NAME_PATTERN,
         replacement: `productName: ${JSON.stringify(request.displayName)}`,
       }),
-      "utf8"
+      "utf-8"
     );
     formattedPaths.push("apps/desktop/package.json");
   }
 
-  const billingConstantsPath = join(destination, BILLING_CONSTANTS_PATH);
+  const billingConstantsPath = nodePath.join(
+    destination,
+    BILLING_CONSTANTS_PATH
+  );
   if (await pathExists(billingConstantsPath)) {
     await namespaceStripeLookupKeys(billingConstantsPath, request.slug);
     await namespaceStripeLookupKeys(presetPath, request.slug);

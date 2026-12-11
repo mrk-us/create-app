@@ -1,8 +1,10 @@
 import { randomBytes } from "node:crypto";
 import { chmod, readFile } from "node:fs/promises";
-import { join, resolve } from "node:path";
+import nodePath from "node:path";
 import { stripVTControlCharacters } from "node:util";
+
 import { spawn } from "bun";
+
 import { PromptCancelledError } from "./clack-prompts";
 import type {
   ProvisionPromptClient,
@@ -30,15 +32,15 @@ const CONVEX_DEPLOYMENT_SELECTORS = new Set([
   "CONVEX_SELF_HOSTED_ADMIN_KEY",
   "CONVEX_SELF_HOSTED_URL",
 ]);
-const CONVEX_LOGGED_OUT_PATTERN = /not logged in/i;
-const CONVEX_PROJECT_CREATED_PATTERN = /Created project (\S+) in team/;
+const CONVEX_LOGGED_OUT_PATTERN = /not logged in/iu;
+const CONVEX_PROJECT_CREATED_PATTERN = /Created project (?<slug>\S+) in team/u;
 const REDACTED_SECRET = "[redacted]";
-const SECRET_ENV_NAME_PATTERN = /KEY|SECRET|TOKEN/;
-const SECRET_TOKEN_PATTERN = /\b(?:re|rk|rkcs|sk|whsec)_[\w-]{8,}/g;
+const SECRET_ENV_NAME_PATTERN = /KEY|SECRET|TOKEN/u;
+const SECRET_TOKEN_PATTERN = /\b(?:re|rk|rkcs|sk|whsec)_[\w-]{8,}/gu;
 const SECRET_MINIMUM_LENGTH = 8;
-const STRIPE_MISSING_PRODUCT_PATTERN = /resource_missing|no such product/i;
-const STRIPE_SECRET_OUTPUT_PATTERN = /Secret key:\s+(\S+)/;
-const STRIPE_RUNTIME_KEY_PATTERN = /^(?:rkcs_|rk_test_|sk_test_)/;
+const STRIPE_MISSING_PRODUCT_PATTERN = /resource_missing|no such product/iu;
+const STRIPE_SECRET_OUTPUT_PATTERN = /Secret key:\s+(?<key>\S+)/u;
+const STRIPE_RUNTIME_KEY_PATTERN = /^(?:rkcs_|rk_test_|sk_test_)/u;
 const STAGE_LABELS: Record<string, string> = {
   "convex.deployment": "Creating Convex development deployment",
   "convex.environment": "Storing provider environment in Convex",
@@ -74,11 +76,11 @@ interface WebhookProvisioning {
 interface StripeProvisioning extends WebhookProvisioning {
   apiVersion: string;
   currency: string;
-  prices: Array<{
+  prices: {
     interval: "month" | "year";
     lookupKey: string;
     unitAmount: number;
-  }>;
+  }[];
 }
 
 interface GeneratedPreset {
@@ -175,10 +177,8 @@ interface ProviderInputs {
   stripeSetupMethod?: StripeSetupMethod;
 }
 
-interface JsonRecord {
-  // oxlint-disable-next-line repo/no-unsafe-dictionary-type -- Parsed JSON, before its shape is checked.
-  [key: string]: unknown;
-}
+// oxlint-disable-next-line repo/no-unsafe-dictionary-type -- Parsed JSON, before its shape is checked.
+type JsonRecord = Record<string, unknown>;
 
 const isRecord = (value: unknown): value is JsonRecord =>
   typeof value === "object" && value !== null && !Array.isArray(value);
@@ -245,13 +245,13 @@ const run = async (
     options.interactive
   );
 
-const redactSecrets = (text: string, knownSecrets: string[] = []): string =>
-  knownSecrets
-    .reduce(
-      (redacted, secret) => redacted.replaceAll(secret, REDACTED_SECRET),
-      text
-    )
-    .replace(SECRET_TOKEN_PATTERN, REDACTED_SECRET);
+const redactSecrets = (text: string, knownSecrets: string[] = []): string => {
+  let redacted = text;
+  for (const secret of knownSecrets) {
+    redacted = redacted.replaceAll(secret, REDACTED_SECRET);
+  }
+  return redacted.replaceAll(SECRET_TOKEN_PATTERN, REDACTED_SECRET);
+};
 
 // Failed command output reaches the setup state and the terminal. Successful
 // output stays intact because provisioning reads new secrets from it.
@@ -263,8 +263,8 @@ const withRedactedFailures =
       return result;
     }
     const [rootEnv, backendEnv] = await Promise.all([
-      readEnvFile(join(destination, ".env.local")),
-      readEnvFile(join(destination, "packages/backend/.env.local")),
+      readEnvFile(nodePath.join(destination, ".env.local")),
+      readEnvFile(nodePath.join(destination, "packages/backend/.env.local")),
     ]);
     const knownSecrets = Object.entries({
       ...rootEnv,
@@ -393,8 +393,8 @@ const isGeneratedPreset = (value: unknown): value is GeneratedPreset =>
   isRecord(value.selection);
 
 const readPreset = async (destination: string): Promise<GeneratedPreset> => {
-  const path = join(destination, ".starter/preset.json");
-  const parsed: unknown = JSON.parse(await readFile(path, "utf8"));
+  const path = nodePath.join(destination, ".starter/preset.json");
+  const parsed: unknown = JSON.parse(await readFile(path, "utf-8"));
   if (!isGeneratedPreset(parsed)) {
     throw new Error(`Invalid generated preset: ${path}`);
   }
@@ -494,8 +494,8 @@ const isConvexLoggedIn = (result: CommandResult): boolean =>
   !CONVEX_LOGGED_OUT_PATTERN.test(`${result.stdout}\n${result.stderr}`);
 
 const oneTeamSlug = (status: string): string | undefined => {
-  const matches = [...status.matchAll(/^\s*- .* \(([^)]+)\)$/gm)];
-  return matches.length === 1 ? matches[0]?.[1] : undefined;
+  const matches = [...status.matchAll(/^\s*- .* \((?<slug>[^)]+)\)$/gmu)];
+  return matches.length === 1 ? matches[0]?.groups?.slug : undefined;
 };
 
 const gitEmail = async (
@@ -548,7 +548,7 @@ const collectStripeInputs = async ({
     (environmentKey ? "dashboard" : await prompts.stripeSetupMethod());
   if (stripeSetupMethod === "dashboard") {
     const backendEnv = await readEnvFile(
-      join(destination, "packages/backend/.env.local")
+      nodePath.join(destination, "packages/backend/.env.local")
     );
     return {
       // No sandbox exists yet, so a key passed on this run replaces a saved one.
@@ -564,6 +564,83 @@ const collectStripeInputs = async ({
       saved?.email ??
       (await prompts.stripeEmail(await gitEmail(destination, execute))),
     stripeSetupMethod,
+  };
+};
+
+/** The status the Convex CLI reports once someone is logged in. */
+const ensureConvexLogin = async (
+  destination: string,
+  execute: CommandExecutor,
+  interactiveTerminal: boolean
+): Promise<CommandResult> => {
+  const command = convexCommand("login", "status");
+  const status = await execute({ command, cwd: destination });
+  if (isConvexLoggedIn(status)) {
+    return status;
+  }
+  if (!interactiveTerminal) {
+    requireSuccess(status, command, "Convex login check");
+    throw new Error(
+      "Convex is not logged in, and its login needs an interactive terminal. Run `bunx convex login` in a terminal, then run create-app again."
+    );
+  }
+  await run(
+    execute,
+    { command: convexCommand("login"), cwd: destination, interactive: true },
+    "Convex login"
+  );
+  const statusAfterLogin = await execute({ command, cwd: destination });
+  requireSuccess(statusAfterLogin, command, "Convex login check");
+  if (!isConvexLoggedIn(statusAfterLogin)) {
+    throw new Error(
+      "Convex login did not complete. Log in, then resume setup."
+    );
+  }
+  return statusAfterLogin;
+};
+
+const collectResendInputs = async ({
+  destination,
+  environment,
+  execute,
+  prompts,
+  state,
+}: {
+  destination: string;
+  environment: ProviderEnvironment;
+  execute: CommandExecutor;
+  prompts: ProvisionPromptClient;
+  state: SetupState;
+}): Promise<Pick<ProviderInputs, "resendApiKey" | "resendFromEmail">> => {
+  await run(
+    execute,
+    { command: bunx(RESEND_CLI, "--version"), cwd: destination },
+    "Resend CLI preflight"
+  );
+  const backendEnv = await readEnvFile(
+    nodePath.join(destination, "packages/backend/.env.local")
+  );
+  const resendApiKey =
+    environment.resendApiKey ??
+    backendEnv.RESEND_API_KEY ??
+    (await prompts.resendApiKey());
+  const resendFromEmail =
+    state.providers?.resend?.fromEmail ??
+    environment.resendFromEmail ??
+    backendEnv.RESEND_FROM_EMAIL ??
+    (await prompts.resendFromEmail());
+  await run(
+    execute,
+    {
+      command: bunx(RESEND_CLI, "api-keys", "list", "--limit", "1", "--quiet"),
+      cwd: destination,
+      env: { RESEND_API_KEY: resendApiKey },
+    },
+    "Resend credential check"
+  );
+  return {
+    ...(resendApiKey ? { resendApiKey } : {}),
+    ...(resendFromEmail ? { resendFromEmail } : {}),
   };
 };
 
@@ -584,84 +661,28 @@ const collectInputs = async ({
   prompts: ProvisionPromptClient;
   state: SetupState;
 }): Promise<ProviderInputs> => {
-  const convexStatusCommand = convexCommand("login", "status");
-  let convexStatusResult = await execute({
-    command: convexStatusCommand,
-    cwd: destination,
-  });
-  if (!(isConvexLoggedIn(convexStatusResult) || interactiveTerminal)) {
-    requireSuccess(
-      convexStatusResult,
-      convexStatusCommand,
-      "Convex login check"
-    );
-    throw new Error(
-      "Convex is not logged in, and its login needs an interactive terminal. Run `bunx convex login` in a terminal, then run create-app again."
-    );
-  }
-  if (!isConvexLoggedIn(convexStatusResult)) {
-    const loginCommand = convexCommand("login");
-    await run(
-      execute,
-      { command: loginCommand, cwd: destination, interactive: true },
-      "Convex login"
-    );
-    convexStatusResult = await execute({
-      command: convexStatusCommand,
-      cwd: destination,
-    });
-  }
-  requireSuccess(convexStatusResult, convexStatusCommand, "Convex login check");
-  if (!isConvexLoggedIn(convexStatusResult)) {
-    throw new Error(
-      "Convex login did not complete. Log in, then resume setup."
-    );
-  }
+  const convexStatus = await ensureConvexLogin(
+    destination,
+    execute,
+    interactiveTerminal
+  );
   const convexTeam =
     state.convex?.teamSlug ??
     environment.convexTeam ??
     // The Convex CLI prints its team list to stderr.
-    oneTeamSlug(`${convexStatusResult.stdout}\n${convexStatusResult.stderr}`) ??
+    oneTeamSlug(`${convexStatus.stdout}\n${convexStatus.stderr}`) ??
     (await prompts.convexTeam());
 
-  let resendApiKey: string | undefined;
-  let resendFromEmail: string | undefined;
-  if (preset.selection.auth && !hasStage(state, "resend.configured")) {
-    await run(
-      execute,
-      { command: bunx(RESEND_CLI, "--version"), cwd: destination },
-      "Resend CLI preflight"
-    );
-    const backendEnv = await readEnvFile(
-      join(destination, "packages/backend/.env.local")
-    );
-    resendApiKey =
-      environment.resendApiKey ??
-      backendEnv.RESEND_API_KEY ??
-      (await prompts.resendApiKey());
-    resendFromEmail =
-      state.providers?.resend?.fromEmail ??
-      environment.resendFromEmail ??
-      backendEnv.RESEND_FROM_EMAIL ??
-      (await prompts.resendFromEmail());
-    const listCommand = bunx(
-      RESEND_CLI,
-      "api-keys",
-      "list",
-      "--limit",
-      "1",
-      "--quiet"
-    );
-    await run(
-      execute,
-      {
-        command: listCommand,
-        cwd: destination,
-        env: { RESEND_API_KEY: resendApiKey },
-      },
-      "Resend credential check"
-    );
-  }
+  const resendInputs =
+    preset.selection.auth && !hasStage(state, "resend.configured")
+      ? await collectResendInputs({
+          destination,
+          environment,
+          execute,
+          prompts,
+          state,
+        })
+      : {};
   if (preset.selection.auth && !hasStage(state, "workos.webhook")) {
     await run(
       execute,
@@ -672,8 +693,7 @@ const collectInputs = async ({
 
   return {
     convexTeam,
-    ...(resendApiKey ? { resendApiKey } : {}),
-    ...(resendFromEmail ? { resendFromEmail } : {}),
+    ...resendInputs,
     ...(preset.selection.payments && !hasStage(state, "stripe.sandbox")
       ? await collectStripeInputs({
           destination,
@@ -689,8 +709,10 @@ const collectInputs = async ({
 const provisioningSummary = (preset: GeneratedPreset): string => {
   const resources = ["Convex project and cloud dev deployment"];
   if (preset.selection.auth) {
-    resources.push("WorkOS development environment and webhook");
-    resources.push("Resend webhook");
+    resources.push(
+      "WorkOS development environment and webhook",
+      "Resend webhook"
+    );
   }
   if (preset.selection.payments) {
     resources.push("Stripe sandbox catalog, portal, and webhook");
@@ -772,7 +794,7 @@ const copyWorkosCredentials = async (
   destination: string,
   execute: CommandExecutor
 ): Promise<void> => {
-  const rootPath = join(destination, ".env.local");
+  const rootPath = nodePath.join(destination, ".env.local");
   const rootEnv = await readEnvFile(rootPath);
   const missing = ["WORKOS_CLIENT_ID", "WORKOS_API_KEY"].filter(
     (name) => !rootEnv[name]
@@ -800,7 +822,7 @@ const syncConvexLocalEnvironment = async ({
   destination: string;
   preset: GeneratedPreset;
 }): Promise<Record<string, string | undefined>> => {
-  const rootPath = join(destination, ".env.local");
+  const rootPath = nodePath.join(destination, ".env.local");
   const rootEnv = await readEnvFile(rootPath);
   await chmod(rootPath, 0o600);
   const convexUrl = requireEnvValue(rootEnv, "CONVEX_URL", rootPath);
@@ -823,7 +845,7 @@ const syncConvexLocalEnvironment = async ({
     const clientId = requireEnvValue(rootEnv, "WORKOS_CLIENT_ID", rootPath);
     const apiKey = requireEnvValue(rootEnv, "WORKOS_API_KEY", rootPath);
     const currentAppEnv = await readEnvFile(
-      join(destination, "apps/app/.env.local")
+      nodePath.join(destination, "apps/app/.env.local")
     );
     const cookiePassword =
       currentAppEnv.WORKOS_COOKIE_PASSWORD ??
@@ -847,10 +869,13 @@ const syncConvexLocalEnvironment = async ({
   }
 
   await upsertEnvFile(
-    join(destination, "packages/backend/.env.local"),
+    nodePath.join(destination, "packages/backend/.env.local"),
     backendValues
   );
-  await upsertEnvFile(join(destination, "apps/app/.env.local"), appValues);
+  await upsertEnvFile(
+    nodePath.join(destination, "apps/app/.env.local"),
+    appValues
+  );
   return rootEnv;
 };
 
@@ -901,12 +926,12 @@ const createWorkosWebhook = async ({
   const apiKey = requireEnvValue(
     rootEnv,
     "WORKOS_API_KEY",
-    join(destination, ".env.local")
+    nodePath.join(destination, ".env.local")
   );
   const siteUrl = requireEnvValue(
     rootEnv,
     "CONVEX_SITE_URL",
-    join(destination, ".env.local")
+    nodePath.join(destination, ".env.local")
   );
   const url = `${siteUrl}${config.webhookPath}`;
   const environment = { WORKOS_API_KEY: apiKey, WORKOS_MODE: "agent" };
@@ -953,11 +978,14 @@ const createWorkosWebhook = async ({
         ),
         "WorkOS"
       );
-  await upsertEnvFile(join(destination, "packages/backend/.env.local"), {
-    WORKOS_WEBHOOK_SECRET: webhook.secret,
-  });
-  state.providers = state.providers ?? {};
-  state.providers.workos = { ...(webhook.id ? { webhookId: webhook.id } : {}) };
+  await upsertEnvFile(
+    nodePath.join(destination, "packages/backend/.env.local"),
+    {
+      WORKOS_WEBHOOK_SECRET: webhook.secret,
+    }
+  );
+  state.providers ??= {};
+  state.providers.workos = webhook.id ? { webhookId: webhook.id } : {};
 };
 
 const createResendResources = async ({
@@ -979,8 +1007,11 @@ const createResendResources = async ({
   if (!(apiKey && fromEmail && config)) {
     throw new Error("Resend provisioning inputs are incomplete.");
   }
-  const backendEnvPath = join(destination, "packages/backend/.env.local");
-  state.providers = state.providers ?? {};
+  const backendEnvPath = nodePath.join(
+    destination,
+    "packages/backend/.env.local"
+  );
+  state.providers ??= {};
   await upsertEnvFile(backendEnvPath, {
     RESEND_API_KEY: apiKey,
     RESEND_FROM_EMAIL: fromEmail,
@@ -1086,7 +1117,7 @@ const stripeCommandOptions = async (
   args: string[]
 ): Promise<CommandOptions> => {
   const backendEnv = await readEnvFile(
-    join(destination, "packages/backend/.env.local")
+    nodePath.join(destination, "packages/backend/.env.local")
   );
   const apiKey = backendEnv.STRIPE_SECRET_KEY;
   if (apiKey && STRIPE_RUNTIME_KEY_PATTERN.test(apiKey)) {
@@ -1162,9 +1193,12 @@ const setupStripeSandbox = async ({
     if (!(secretKey && STRIPE_RUNTIME_KEY_PATTERN.test(secretKey))) {
       throw new Error("A Stripe sandbox test API key is required.");
     }
-    await upsertEnvFile(join(destination, "packages/backend/.env.local"), {
-      STRIPE_SECRET_KEY: secretKey,
-    });
+    await upsertEnvFile(
+      nodePath.join(destination, "packages/backend/.env.local"),
+      {
+        STRIPE_SECRET_KEY: secretKey,
+      }
+    );
     const account = await stripeJson(
       destination,
       execute,
@@ -1173,7 +1207,7 @@ const setupStripeSandbox = async ({
       "Stripe sandbox credential check"
     );
     const accountId = findString(account, new Set(["id"]), "acct_");
-    state.providers = state.providers ?? {};
+    state.providers ??= {};
     state.providers.stripe = {
       ...(accountId ? { accountId } : {}),
       profileName,
@@ -1211,7 +1245,7 @@ const setupStripeSandbox = async ({
   if (output.includes("{")) {
     response = parseLeadingJson(output, "Stripe sandbox creation");
   }
-  const plainSecret = STRIPE_SECRET_OUTPUT_PATTERN.exec(output)?.[1];
+  const plainSecret = STRIPE_SECRET_OUTPUT_PATTERN.exec(output)?.groups?.key;
   const secretKey =
     findString(response, new Set(["secret_key"])) ?? plainSecret;
   if (!(secretKey && STRIPE_RUNTIME_KEY_PATTERN.test(secretKey))) {
@@ -1219,10 +1253,13 @@ const setupStripeSandbox = async ({
       "Stripe created or selected a sandbox but did not return its development key. Run the printed Stripe login step, then resume setup."
     );
   }
-  await upsertEnvFile(join(destination, "packages/backend/.env.local"), {
-    STRIPE_SECRET_KEY: secretKey,
-  });
-  state.providers = state.providers ?? {};
+  await upsertEnvFile(
+    nodePath.join(destination, "packages/backend/.env.local"),
+    {
+      STRIPE_SECRET_KEY: secretKey,
+    }
+  );
+  state.providers ??= {};
   const accountId = findString(response, new Set(["account_id"]));
   const claimUrl = findString(response, new Set(["claim_url"]));
   const expiresAt = findString(response, new Set(["expires_at"]));
@@ -1284,7 +1321,10 @@ const confirmStripeSandboxAccess = async ({
   if (!STRIPE_RUNTIME_KEY_PATTERN.test(secretKey)) {
     throw new Error("A Stripe sandbox test API key is required.");
   }
-  const backendEnvPath = join(destination, "packages/backend/.env.local");
+  const backendEnvPath = nodePath.join(
+    destination,
+    "packages/backend/.env.local"
+  );
   await upsertEnvFile(backendEnvPath, {
     STRIPE_PORTAL_CONFIGURATION_ID: "",
     STRIPE_SECRET_KEY: secretKey,
@@ -1407,7 +1447,7 @@ const ensureStripeProduct = async ({
 
 const requireNumber = (value: unknown, label: string): number => {
   if (typeof value !== "number") {
-    throw new Error(`${label} was missing from the Stripe response.`);
+    throw new TypeError(`${label} was missing from the Stripe response.`);
   }
   return value;
 };
@@ -1531,11 +1571,14 @@ const configureStripePortal = async ({
   );
   const configurationId = configuration.id;
   if (typeof configurationId !== "string") {
-    throw new Error("Stripe did not return its portal configuration ID.");
+    throw new TypeError("Stripe did not return its portal configuration ID.");
   }
-  await upsertEnvFile(join(destination, "packages/backend/.env.local"), {
-    STRIPE_PORTAL_CONFIGURATION_ID: configurationId,
-  });
+  await upsertEnvFile(
+    nodePath.join(destination, "packages/backend/.env.local"),
+    {
+      STRIPE_PORTAL_CONFIGURATION_ID: configurationId,
+    }
+  );
   stripeState.portalConfigurationId = configurationId;
 };
 
@@ -1555,7 +1598,10 @@ const createStripeWebhook = async ({
   if (!(stripeState && config)) {
     throw new Error("Stripe webhook configuration is missing.");
   }
-  const backendEnvPath = join(destination, "packages/backend/.env.local");
+  const backendEnvPath = nodePath.join(
+    destination,
+    "packages/backend/.env.local"
+  );
   const backendEnv = await readEnvFile(backendEnvPath);
   const siteUrl = requireEnvValue(
     backendEnv,
@@ -1668,7 +1714,7 @@ const configureConvex = async ({
       requireSuccess(result, command, "Convex project creation");
       const projectSlug = CONVEX_PROJECT_CREATED_PATTERN.exec(
         stripVTControlCharacters(`${result.stdout}\n${result.stderr}`)
-      )?.[1];
+      )?.groups?.slug;
       if (!projectSlug) {
         throw new Error(
           "Convex project creation did not report the project slug."
@@ -1702,19 +1748,20 @@ const configureConvex = async ({
       const created = await execute({ command, cwd: destination });
       // An interrupted run can leave this deployment in the project that setup
       // created. Older setup states may name another app's project instead.
-      const adopted =
-        created.exitCode !== 0 &&
-        state.convex?.projectSlugConfirmed === true &&
-        (
-          await execute({
+      const canAdopt =
+        created.exitCode !== 0 && state.convex?.projectSlugConfirmed === true;
+      const adopted = canAdopt
+        ? await execute({
             command: convexCommand("deployment", "select", reference),
             cwd: destination,
           })
-        ).exitCode === 0;
-      if (!adopted) {
+        : undefined;
+      if (adopted?.exitCode !== 0) {
         requireSuccess(created, command, "Convex dev deployment creation");
       }
-      const rootEnv = await readEnvFile(join(destination, ".env.local"));
+      const rootEnv = await readEnvFile(
+        nodePath.join(destination, ".env.local")
+      );
       const deploymentName = rootEnv.CONVEX_DEPLOYMENT;
       state.convex = {
         ...(deploymentName ? { deploymentName } : {}),
@@ -1726,7 +1773,10 @@ const configureConvex = async ({
   });
 
   if (preset.selection.auth && !hasStage(state, "convex.initial-push")) {
-    const backendEnvPath = join(destination, "packages/backend/.env.local");
+    const backendEnvPath = nodePath.join(
+      destination,
+      "packages/backend/.env.local"
+    );
     const backendEnv = await readEnvFile(backendEnvPath);
     const actionSecret =
       backendEnv.WORKOS_ACTION_SECRET ??
@@ -1880,7 +1930,7 @@ const configureStripe = async ({
     report,
     runStageAction: async () => {
       const backendEnv = await readEnvFile(
-        join(destination, "packages/backend/.env.local")
+        nodePath.join(destination, "packages/backend/.env.local")
       );
       if (backendEnv.STRIPE_WEBHOOK_SECRET) {
         return;
@@ -1896,7 +1946,7 @@ const finalEnvironment = async (
   preset: GeneratedPreset
 ): Promise<Record<string, string>> => {
   const backend = await readEnvFile(
-    join(destination, "packages/backend/.env.local")
+    nodePath.join(destination, "packages/backend/.env.local")
   );
   const names = [
     ...(preset.selection.auth
@@ -1925,7 +1975,7 @@ const finalEnvironment = async (
       requireEnvValue(
         backend,
         name,
-        join(destination, "packages/backend/.env.local")
+        nodePath.join(destination, "packages/backend/.env.local")
       ),
     ])
   );
@@ -1938,9 +1988,11 @@ export const provisionProject = async ({
   interactiveTerminal = process.stdin.isTTY === true,
   execute: unredactedExecute = executeCommand,
   prompts,
-  report = () => undefined,
+  report = () => {
+    // Callers without a reporter run quietly.
+  },
 }: ProvisionOptions): Promise<SetupState | null> => {
-  const destination = resolve(destinationInput);
+  const destination = nodePath.resolve(destinationInput);
   const execute = withRedactedFailures(destination, unredactedExecute);
   const preset = await readPreset(destination);
   if (!preset.selection.database) {
@@ -1978,15 +2030,21 @@ export const provisionProject = async ({
   });
   // Saved here so a failure in an earlier stage does not ask again on resume.
   if (inputs.resendApiKey && inputs.resendFromEmail) {
-    await upsertEnvFile(join(destination, "packages/backend/.env.local"), {
-      RESEND_API_KEY: inputs.resendApiKey,
-      RESEND_FROM_EMAIL: inputs.resendFromEmail,
-    });
+    await upsertEnvFile(
+      nodePath.join(destination, "packages/backend/.env.local"),
+      {
+        RESEND_API_KEY: inputs.resendApiKey,
+        RESEND_FROM_EMAIL: inputs.resendFromEmail,
+      }
+    );
   }
   if (inputs.stripeApiKey) {
-    await upsertEnvFile(join(destination, "packages/backend/.env.local"), {
-      STRIPE_SECRET_KEY: inputs.stripeApiKey,
-    });
+    await upsertEnvFile(
+      nodePath.join(destination, "packages/backend/.env.local"),
+      {
+        STRIPE_SECRET_KEY: inputs.stripeApiKey,
+      }
+    );
   }
   if (inputs.stripeSetupMethod) {
     state.stripeSetup = {
@@ -2012,7 +2070,7 @@ export const provisionProject = async ({
       report,
       runStageAction: async () => {
         const backendEnv = await readEnvFile(
-          join(destination, "packages/backend/.env.local")
+          nodePath.join(destination, "packages/backend/.env.local")
         );
         if (!backendEnv.WORKOS_WEBHOOK_SECRET) {
           await createWorkosWebhook({
@@ -2032,7 +2090,7 @@ export const provisionProject = async ({
       report,
       runStageAction: async () => {
         const backendEnv = await readEnvFile(
-          join(destination, "packages/backend/.env.local")
+          nodePath.join(destination, "packages/backend/.env.local")
         );
         if (
           !(

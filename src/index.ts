@@ -1,7 +1,9 @@
 #!/usr/bin/env bun
 
-import { resolve } from "node:path";
+import nodePath from "node:path";
+
 import { cancel, intro, log, note, outro, spinner } from "@clack/prompts";
+
 import packageJson from "../package.json" with { type: "json" };
 import { HELP_TEXT, parseArgs } from "./args";
 import { clackPrompts, PromptCancelledError } from "./clack-prompts";
@@ -256,17 +258,15 @@ const run = async (): Promise<void> => {
   const providerEnvironment = takeProviderEnvironment();
   await runPreflight();
   if (command.kind === "resume") {
-    const destination = resolve(command.path);
+    const destination = nodePath.resolve(command.path);
     intro("create-app provider setup");
     await assertGeneratedProject(destination);
     const state = await withResumeHint(destination, async () => {
       await assertGitIdentity(destination);
-      if (await isProjectPrepared(destination)) {
-        // The dependencies can be gone even when setup already started.
-        await runTasks([installTask(destination)]);
-      } else {
-        await prepareProject(destination, { checks: true, install: true });
-      }
+      // The dependencies can be gone even when setup already started.
+      await ((await isProjectPrepared(destination))
+        ? runTasks([installTask(destination)])
+        : prepareProject(destination, { checks: true, install: true }));
       const providerState = await runProviderSetup(
         destination,
         command.yes,
@@ -288,7 +288,7 @@ const run = async (): Promise<void> => {
   intro("create-app");
 
   const request = await collectProjectRequest(clackPrompts, command);
-  const destination = resolve(process.cwd(), request.slug);
+  const destination = nodePath.resolve(process.cwd(), request.slug);
   await assertDestinationAvailable(destination);
   await assertOutsideParentWorkspace(destination);
   note(selectionSummary(request), "Project configuration");

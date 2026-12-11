@@ -7,7 +7,8 @@ import {
   unlink,
   writeFile,
 } from "node:fs/promises";
-import { dirname, join } from "node:path";
+import nodePath from "node:path";
+
 import type { StripeSetupMethod } from "./provider-prompts";
 
 export interface SetupState {
@@ -59,10 +60,11 @@ export interface SetupState {
   updatedAt: string;
 }
 
-const ENV_ASSIGNMENT_PATTERN = /^([A-Za-z_][A-Za-z0-9_]*)=(.*)$/;
-const INLINE_ENV_COMMENT_PATTERN = /\s+#.*$/;
-const SAFE_ENV_VALUE_PATTERN = /^[A-Za-z0-9_./:@+-]*$/;
-const LINE_BREAK_PATTERN = /\r?\n/;
+const ENV_ASSIGNMENT_PATTERN =
+  /^(?<name>[A-Za-z_][A-Za-z0-9_]*)=(?<value>.*)$/u;
+const INLINE_ENV_COMMENT_PATTERN = /\s+#.*$/u;
+const SAFE_ENV_VALUE_PATTERN = /^[A-Za-z0-9_./:@+-]*$/u;
+const LINE_BREAK_PATTERN = /\r?\n/u;
 
 const exists = async (path: string): Promise<boolean> => {
   try {
@@ -81,9 +83,9 @@ const atomicWrite = async (
   contents: string,
   mode: number
 ): Promise<void> => {
-  await mkdir(dirname(path), { recursive: true });
+  await mkdir(nodePath.dirname(path), { recursive: true });
   const temporaryPath = `${path}.${process.pid}.tmp`;
-  await writeFile(temporaryPath, contents, { encoding: "utf8", mode });
+  await writeFile(temporaryPath, contents, { encoding: "utf-8", mode });
   await chmod(temporaryPath, mode);
   await rename(temporaryPath, path);
 };
@@ -113,12 +115,12 @@ export const readEnvFile = async (
   if (!(await exists(path))) {
     return {};
   }
-  const contents = await readFile(path, "utf8");
+  const contents = await readFile(path, "utf-8");
   const values: Record<string, string | undefined> = {};
   for (const line of contents.split(LINE_BREAK_PATTERN)) {
-    const match = ENV_ASSIGNMENT_PATTERN.exec(line);
-    if (match?.[1] && match[2] !== undefined) {
-      values[match[1]] = decodeEnvValue(match[2]);
+    const { name, value } = ENV_ASSIGNMENT_PATTERN.exec(line)?.groups ?? {};
+    if (name && value !== undefined) {
+      values[name] = decodeEnvValue(value);
     }
   }
   return values;
@@ -129,12 +131,11 @@ export const upsertEnvFile = async (
   additions: Record<string, string>
 ): Promise<void> => {
   const currentContents = (await exists(path))
-    ? await readFile(path, "utf8")
+    ? await readFile(path, "utf-8")
     : "";
   const pending = new Map(Object.entries(additions));
   const lines = currentContents.split(LINE_BREAK_PATTERN).map((line) => {
-    const match = ENV_ASSIGNMENT_PATTERN.exec(line);
-    const name = match?.[1];
+    const name = ENV_ASSIGNMENT_PATTERN.exec(line)?.groups?.name;
     if (!(name && pending.has(name))) {
       return line;
     }
@@ -155,7 +156,7 @@ export const upsertEnvFile = async (
 };
 
 export const setupStatePath = (destination: string): string =>
-  join(destination, ".starter/setup-state.json");
+  nodePath.join(destination, ".starter/setup-state.json");
 
 export const readSetupState = async (
   destination: string
@@ -164,7 +165,7 @@ export const readSetupState = async (
   if (!(await exists(path))) {
     return null;
   }
-  const parsed: unknown = JSON.parse(await readFile(path, "utf8"));
+  const parsed: unknown = JSON.parse(await readFile(path, "utf-8"));
   if (
     typeof parsed !== "object" ||
     parsed === null ||
@@ -197,7 +198,7 @@ export const withTemporaryEnvFile = async <Value>({
   run: (path: string) => Promise<Value>;
   values: Record<string, string>;
 }): Promise<Value> => {
-  const path = join(destination, ".starter/.env.provisioning");
+  const path = nodePath.join(destination, ".starter/.env.provisioning");
   await atomicWrite(
     path,
     `${Object.entries(values)

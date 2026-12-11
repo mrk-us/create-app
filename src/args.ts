@@ -43,82 +43,70 @@ const nextArgument = (args: string[], index: number, flag: string): string => {
   return value;
 };
 
+type ValueOption = "name" | "preset" | "resumePath" | "templatePath";
+type SwitchOption = "skipChecks" | "skipInstall" | "skipProvision" | "yes";
+
+const VALUE_OPTIONS = new Map<string, ValueOption>([
+  ["--name", "name"],
+  ["--preset", "preset"],
+  ["--resume", "resumePath"],
+  ["--template-path", "templatePath"],
+]);
+
+const SWITCH_OPTIONS = new Map<string, SwitchOption>([
+  ["--skip-checks", "skipChecks"],
+  ["--skip-install", "skipInstall"],
+  ["--skip-provision", "skipProvision"],
+  ["--yes", "yes"],
+  ["-y", "yes"],
+]);
+
+const INFORMATION_COMMANDS = new Map<string, CliCommand>([
+  ["--help", { kind: "help" }],
+  ["-h", { kind: "help" }],
+  ["--version", { kind: "version" }],
+  ["-v", { kind: "version" }],
+]);
+
 export const parseArgs = (args: string[]): CliCommand => {
-  let templatePath: string | undefined;
-  let skipInstall = false;
-  let skipChecks = false;
-  let skipProvision = false;
-  let resumePath: string | undefined;
-  let name: string | undefined;
-  let preset: string | undefined;
-  let yes = false;
+  const values: Partial<Record<ValueOption, string>> = {};
+  const switches = new Set<SwitchOption>();
 
   for (let index = 0; index < args.length; index += 1) {
-    const argument = args[index];
-    switch (argument) {
-      case "--help":
-      case "-h":
-        return { kind: "help" };
-      case "--version":
-      case "-v":
-        return { kind: "version" };
-      case "--name":
-        name = nextArgument(args, index, argument);
-        index += 1;
-        break;
-      case "--preset":
-        preset = nextArgument(args, index, argument);
-        index += 1;
-        break;
-      case "--yes":
-      case "-y":
-        yes = true;
-        break;
-      case "--template-path":
-        templatePath = nextArgument(args, index, argument);
-        index += 1;
-        break;
-      case "--skip-install":
-        skipInstall = true;
-        break;
-      case "--skip-checks":
-        skipChecks = true;
-        break;
-      case "--skip-provision":
-        skipProvision = true;
-        break;
-      case "--resume":
-        resumePath = nextArgument(args, index, argument);
-        index += 1;
-        break;
-      default:
-        throw new Error(`Unknown option: ${argument ?? ""}`);
+    const argument = args[index] ?? "";
+    const information = INFORMATION_COMMANDS.get(argument);
+    if (information) {
+      return information;
+    }
+    const valueOption = VALUE_OPTIONS.get(argument);
+    const switchOption = SWITCH_OPTIONS.get(argument);
+    if (valueOption) {
+      values[valueOption] = nextArgument(args, index, argument);
+      index += 1;
+    } else if (switchOption) {
+      switches.add(switchOption);
+    } else {
+      throw new Error(`Unknown option: ${argument}`);
     }
   }
 
+  const { resumePath, ...createValues } = values;
+  const yes = switches.has("yes");
   if (resumePath) {
-    if (
-      templatePath ||
-      skipInstall ||
-      skipChecks ||
-      skipProvision ||
-      name ||
-      preset
-    ) {
+    const generationSwitches = switches.size - (yes ? 1 : 0);
+    if (Object.keys(createValues).length > 0 || generationSwitches > 0) {
       throw new Error("--resume cannot be combined with generation options.");
     }
     return { kind: "resume", path: resumePath, yes };
   }
 
-  const command = {
+  const skipInstall = switches.has("skipInstall");
+  return {
     kind: "create",
-    skipChecks: skipChecks || skipInstall,
+    ...createValues,
+    skipChecks: switches.has("skipChecks") || skipInstall,
     skipInstall,
-    skipProvision: skipProvision || skipInstall,
-    ...(name ? { name } : {}),
-    ...(preset ? { preset } : {}),
-    ...(templatePath ? { templatePath } : {}),
+    skipProvision: switches.has("skipProvision") || skipInstall,
     yes,
-  } satisfies CliCommand;
-  return command;
+  };
 };

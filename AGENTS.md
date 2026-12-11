@@ -15,6 +15,7 @@ The CLI runs without a terminal when every answer arrives as a flag or environme
    - **WorkOS** needs no key. Convex creates the WorkOS environment.
 
    Done when every variable the preset uses has a value.
+
 4. **Confirm the resources.** Skip this step for `marketing-only` and `-plain` presets, which create no cloud resources. Otherwise tell the user what the run creates and get a yes: a Convex project and dev deployment; with authentication, a WorkOS environment and webhook and a Resend webhook; with Stripe, a Pro product with `<slug>_pro_monthly` and `<slug>_pro_yearly` prices, a customer portal configuration and a webhook in the sandbox. Their yes is what `--yes` passes on.
 5. **Run it.** Leave out the variables the preset does not use:
 
@@ -25,12 +26,13 @@ The CLI runs without a terminal when every answer arrives as a flag or environme
    ```
 
    It installs, checks, installs agent skills, sets up providers, refreshes the Convex AI files and commits `init`, which takes several minutes. Done when it prints `Created <name>` and exits 0.
+
 6. **Recover from a failure.** Fix the cause the error names. When the error ends with a `--resume` command, run `bunx @mrk-us/create-app@latest --resume <path> --yes` with the same environment variables; otherwise repeat step 5. Resume from the existing folder every time: `.starter/setup-state.json` records what already exists, so finished steps are skipped. A lost provider reply can still leave a duplicate: when the output says `An earlier attempt may have created a ...`, ask the user to check that provider's dashboard and remove the extra one. One failure needs the user: `Cannot provision WorkOS AuthKit in non-interactive mode` means the Convex team has never used AuthKit, so the user runs the resume command once in their own terminal to create the WorkOS team.
 7. **Hand back.** Pass on the notes the CLI printed, which are actions for the user: turning off the WorkOS default emails, claiming a temporary Stripe sandbox, the Resend test sender's limit. Then give the project path and `cd <slug> && bun run dev`.
 
 ## Developing create-app
 
-- `bun run validate` - Biome and Oxlint checks, typecheck, tests and build.
+- `bun run validate` - Oxlint and Oxfmt checks, typecheck, tests and build.
 - `bun test` composes from a starter checkout at `../starter-boilerplate`. `CREATE_APP_TEMPLATE_PATH=<checkout> bun run dev` runs the CLI against a local starter.
 - `composeProject` in `src/generate.ts` calls the starter's `.starter/compose.ts` with flags the starter must accept. The released CLI always downloads the starter's latest `main`, so a change to those flags ships together with the matching starter change.
 - `oxfmt.format.mts` re-exports Ultracite's Oxfmt preset, so files the CLI writes into a project match that project's own formatting.

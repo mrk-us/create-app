@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+
 import { parseArgs } from "../src/args";
 
 describe("CLI arguments", () => {

@@ -9,7 +9,8 @@ import {
   writeFile,
 } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join, resolve } from "node:path";
+import nodePath from "node:path";
+
 import type { Capability, Framework, ProjectRequest } from "../src/domain";
 import { selectionId } from "../src/domain";
 import {
@@ -30,7 +31,10 @@ import {
 } from "../src/generate";
 import { setupStatePath } from "../src/setup-files";
 
-const templateCheckout = resolve(import.meta.dir, "../../starter-boilerplate");
+const templateCheckout = nodePath.resolve(
+  import.meta.dir,
+  "../../starter-boilerplate"
+);
 let outputRoot = "";
 
 const exists = async (path: string): Promise<boolean> => {
@@ -68,19 +72,22 @@ const request = ({
 });
 
 beforeAll(async () => {
-  outputRoot = await mkdtemp(join(tmpdir(), "create-app-integration-"));
+  outputRoot = await mkdtemp(
+    nodePath.join(tmpdir(), "create-app-integration-")
+  );
 });
 
 afterAll(async () => {
   await rm(outputRoot, { force: true, recursive: true });
 });
 
+const commandTexts = (stack: Parameters<typeof projectSkillCommands>[0]) =>
+  projectSkillCommands(stack).map((command) => command.slice(1).join(" "));
+const addSkill = (source: string, skill?: string): string =>
+  `x --bun skills add ${source}${skill ? ` --skill ${skill}` : ""} --agent claude-code codex --yes`;
+
 describe("template integration", () => {
   test("builds skill commands from the selected architecture", () => {
-    const commandTexts = (stack: Parameters<typeof projectSkillCommands>[0]) =>
-      projectSkillCommands(stack).map((command) => command.slice(1).join(" "));
-    const addSkill = (source: string, skill?: string): string =>
-      `x --bun skills add ${source}${skill ? ` --skill ${skill}` : ""} --agent claude-code codex --yes`;
     const baseCommands = [
       addSkill("vercel/turborepo", "turborepo"),
       addSkill("haydenbleasel/ultracite"),
@@ -130,17 +137,17 @@ describe("template integration", () => {
   });
 
   test("detects Convex from generated package dependencies", async () => {
-    const destination = join(outputRoot, "convex-stack");
-    await mkdir(join(destination, "apps/app"), { recursive: true });
+    const destination = nodePath.join(outputRoot, "convex-stack");
+    await mkdir(nodePath.join(destination, "apps/app"), { recursive: true });
     await writeFile(
-      join(destination, "package.json"),
+      nodePath.join(destination, "package.json"),
       `${JSON.stringify({ devDependencies: { turbo: "^2.0.0" } })}\n`,
-      "utf8"
+      "utf-8"
     );
     await writeFile(
-      join(destination, "apps/app/package.json"),
+      nodePath.join(destination, "apps/app/package.json"),
       `${JSON.stringify({ dependencies: { convex: "^1.0.0" } })}\n`,
-      "utf8"
+      "utf-8"
     );
 
     expect(await detectProjectSkillStack(destination)).toEqual({
@@ -155,17 +162,22 @@ describe("template integration", () => {
   test("detects Next.js in app and marketing workspaces", async () => {
     const nextDestinations = await Promise.all(
       ["app", "web"].map(async (workspace) => {
-        const destination = join(outputRoot, `next-${workspace}-stack`);
-        await mkdir(join(destination, "apps", workspace), { recursive: true });
+        const destination = nodePath.join(
+          outputRoot,
+          `next-${workspace}-stack`
+        );
+        await mkdir(nodePath.join(destination, "apps", workspace), {
+          recursive: true,
+        });
         await writeFile(
-          join(destination, "package.json"),
+          nodePath.join(destination, "package.json"),
           `${JSON.stringify({ devDependencies: { turbo: "^2.0.0" } })}\n`,
-          "utf8"
+          "utf-8"
         );
         await writeFile(
-          join(destination, `apps/${workspace}/package.json`),
+          nodePath.join(destination, `apps/${workspace}/package.json`),
           `${JSON.stringify({ dependencies: { next: "16.0.0" } })}\n`,
-          "utf8"
+          "utf-8"
         );
         return destination;
       })
@@ -177,22 +189,27 @@ describe("template integration", () => {
     );
     expect(nextDetections.every(({ nextjs }) => nextjs)).toBe(true);
 
-    const tanstackDestination = join(outputRoot, "tanstack-only-stack");
-    await mkdir(join(tanstackDestination, "apps/app"), { recursive: true });
+    const tanstackDestination = nodePath.join(
+      outputRoot,
+      "tanstack-only-stack"
+    );
+    await mkdir(nodePath.join(tanstackDestination, "apps/app"), {
+      recursive: true,
+    });
     await writeFile(
-      join(tanstackDestination, "package.json"),
+      nodePath.join(tanstackDestination, "package.json"),
       `${JSON.stringify({ devDependencies: { turbo: "^2.0.0" } })}\n`,
-      "utf8"
+      "utf-8"
     );
     await writeFile(
-      join(tanstackDestination, "apps/app/package.json"),
+      nodePath.join(tanstackDestination, "apps/app/package.json"),
       `${JSON.stringify({ dependencies: { "@tanstack/react-start": "^1.0.0" } })}\n`,
-      "utf8"
+      "utf-8"
     );
 
-    expect((await detectProjectSkillStack(tanstackDestination)).nextjs).toBe(
-      false
-    );
+    expect(await detectProjectSkillStack(tanstackDestination)).toMatchObject({
+      nextjs: false,
+    });
   });
 
   test("preserves stdout and stderr when a command fails", async () => {
@@ -228,12 +245,14 @@ describe("template integration", () => {
     });
     const latest = execFileSync("git", ["rev-parse", "main"], {
       cwd: templateCheckout,
-      encoding: "utf8",
+      encoding: "utf-8",
     }).trim();
     expect(checkout.source === "remote" && checkout.commit).toBe(latest);
-    const destination = join(outputRoot, "downloaded-next-plain");
+    const destination = nodePath.join(outputRoot, "downloaded-next-plain");
     try {
-      expect(await exists(join(checkout.path, "node_modules"))).toBe(false);
+      expect(await exists(nodePath.join(checkout.path, "node_modules"))).toBe(
+        false
+      );
       await composeProject({
         destination,
         request: request({
@@ -244,11 +263,11 @@ describe("template integration", () => {
         }),
         templatePath: checkout.path,
       });
-      expect(await exists(join(destination, "apps/app/package.json"))).toBe(
-        true
-      );
+      expect(
+        await exists(nodePath.join(destination, "apps/app/package.json"))
+      ).toBe(true);
       const rootPackage = JSON.parse(
-        await readFile(join(destination, "package.json"), "utf8")
+        await readFile(nodePath.join(destination, "package.json"), "utf-8")
       );
       expect(rootPackage.engines.node).toBe(">=26.0.0");
     } finally {
@@ -279,22 +298,20 @@ describe("template integration", () => {
       }
     }
 
-    const templateIds = (
-      await runCommand({
-        command: [
-          process.execPath,
-          join(templateCheckout, ".starter/compose.ts"),
-          "--list",
-        ],
-        cwd: templateCheckout,
-      })
-    ).split("\n");
-    expect([...ids].sort()).toEqual(templateIds.sort());
+    const templateIds = await runCommand({
+      command: [
+        process.execPath,
+        nodePath.join(templateCheckout, ".starter/compose.ts"),
+        "--list",
+      ],
+      cwd: templateCheckout,
+    });
+    expect([...ids].toSorted()).toEqual(templateIds.split("\n").toSorted());
     expect(ids.size).toBe(33);
   });
 
   test("composes and names a clean non-Electron project", async () => {
-    const destination = join(outputRoot, "next-plain-marketing");
+    const destination = nodePath.join(outputRoot, "next-plain-marketing");
     const projectRequest = request({
       capability: "plain",
       electron: false,
@@ -314,14 +331,17 @@ describe("template integration", () => {
     });
 
     const rootPackage = JSON.parse(
-      await readFile(join(destination, "package.json"), "utf8")
+      await readFile(nodePath.join(destination, "package.json"), "utf-8")
     );
     const preset = JSON.parse(
-      await readFile(join(destination, ".starter/preset.json"), "utf8")
+      await readFile(
+        nodePath.join(destination, ".starter/preset.json"),
+        "utf-8"
+      )
     );
     const config = await readFile(
-      join(destination, "packages/config/src/index.ts"),
-      "utf8"
+      nodePath.join(destination, "packages/config/src/index.ts"),
+      "utf-8"
     );
     expect(rootPackage.name).toBe("acme-books");
     expect(preset.project).toEqual({
@@ -329,7 +349,9 @@ describe("template integration", () => {
       slug: "acme-books",
     });
     expect(config).toContain(`APP_NAME = 'Acme "Books"'`);
-    expect(await exists(join(destination, "apps/desktop"))).toBe(false);
+    expect(await exists(nodePath.join(destination, "apps/desktop"))).toBe(
+      false
+    );
     expect(
       await runCommand({
         command: ["git", "rev-list", "--all", "--count"],
@@ -337,14 +359,14 @@ describe("template integration", () => {
       })
     ).toBe("0");
 
-    const exampleSkillPath = join(
+    const exampleSkillPath = nodePath.join(
       destination,
       ".agents/skills/example/SKILL.md"
     );
-    await mkdir(join(destination, ".agents/skills/example"), {
+    await mkdir(nodePath.join(destination, ".agents/skills/example"), {
       recursive: true,
     });
-    await writeFile(exampleSkillPath, "# Example\n", "utf8");
+    await writeFile(exampleSkillPath, "# Example\n", "utf-8");
     await runCommand({
       command: ["git", "config", "user.name", "create-app test"],
       cwd: destination,
@@ -398,7 +420,7 @@ describe("template integration", () => {
   });
 
   test("preserves Electron and applies its product name", async () => {
-    const destination = join(outputRoot, "tanstack-auth-electron");
+    const destination = nodePath.join(outputRoot, "tanstack-auth-electron");
     const projectRequest = request({
       capability: "auth",
       electron: true,
@@ -417,11 +439,14 @@ describe("template integration", () => {
     });
 
     const desktopPackage = JSON.parse(
-      await readFile(join(destination, "apps/desktop/package.json"), "utf8")
+      await readFile(
+        nodePath.join(destination, "apps/desktop/package.json"),
+        "utf-8"
+      )
     );
     const electronBuilder = await readFile(
-      join(destination, "apps/desktop/electron-builder.yml"),
-      "utf8"
+      nodePath.join(destination, "apps/desktop/electron-builder.yml"),
+      "utf-8"
     );
     expect(desktopPackage.author).toBe('Acme "Books"');
     expect(desktopPackage.productName).toBe('Acme "Books"');
@@ -437,7 +462,7 @@ describe("template integration", () => {
   });
 
   test("gives each Stripe app its own price lookup keys", async () => {
-    const destination = join(outputRoot, "stripe-lookup-keys");
+    const destination = nodePath.join(outputRoot, "stripe-lookup-keys");
     const projectRequest = request({
       capability: "stripe",
       electron: false,
@@ -452,7 +477,10 @@ describe("template integration", () => {
     await applyProjectNaming({ destination, request: projectRequest });
 
     const preset = JSON.parse(
-      await readFile(join(destination, ".starter/preset.json"), "utf8")
+      await readFile(
+        nodePath.join(destination, ".starter/preset.json"),
+        "utf-8"
+      )
     );
     expect(
       preset.provisioning.stripe.prices.map(
@@ -460,15 +488,18 @@ describe("template integration", () => {
       )
     ).toEqual(["acme-books_pro_monthly", "acme-books_pro_yearly"]);
     const constants = await readFile(
-      join(destination, "packages/backend/convex/billing/constants.ts"),
-      "utf8"
+      nodePath.join(
+        destination,
+        "packages/backend/convex/billing/constants.ts"
+      ),
+      "utf-8"
     );
     expect(constants).toContain('PRO_MONTHLY: "acme-books_pro_monthly"');
     expect(constants).toContain('PRO_YEARLY: "acme-books_pro_yearly"');
   });
 
   test("inserts replacement patterns in a project name literally", async () => {
-    const destination = join(outputRoot, "replacement-patterns");
+    const destination = nodePath.join(outputRoot, "replacement-patterns");
     const displayName = "Cash $& Carry $1 $$ $` $'";
     const projectRequest = {
       ...request({
@@ -493,7 +524,7 @@ describe("template integration", () => {
         "README.md",
         "apps/desktop/electron-builder.yml",
         "packages/config/src/index.ts",
-      ].map((path) => readFile(join(destination, path), "utf8"))
+      ].map((path) => readFile(nodePath.join(destination, path), "utf-8"))
     );
     for (const content of contents) {
       expect(content).toContain(displayName);
@@ -501,7 +532,7 @@ describe("template integration", () => {
   });
 
   test("continues past a skill that fails to install", async () => {
-    const destination = join(outputRoot, "skill-failures");
+    const destination = nodePath.join(outputRoot, "skill-failures");
     await mkdir(destination, { recursive: true });
     const failing = [process.execPath, "-e", "process.exit(1)"];
     const missingOutput = [process.execPath, "-e", "process.exit(0)"];
@@ -520,42 +551,55 @@ describe("template integration", () => {
     ]);
 
     expect(failures).toEqual([failing.join(" "), missingOutput.join(" ")]);
-    expect(await exists(join(destination, "installed/SKILL.md"))).toBe(true);
+    expect(await exists(nodePath.join(destination, "installed/SKILL.md"))).toBe(
+      true
+    );
   });
 
   test("commits only Convex output after the first commit", async () => {
-    const destination = join(outputRoot, "regenerated-convex-files");
-    const generatedFile = join(
+    const destination = nodePath.join(outputRoot, "regenerated-convex-files");
+    const generatedFile = nodePath.join(
       destination,
       "packages/backend/convex/_generated/api.d.ts"
     );
     const git = (...args: string[]): Promise<string> =>
       runCommand({ command: ["git", ...args], cwd: destination });
-    await mkdir(join(destination, "packages/backend/convex/_generated"), {
-      recursive: true,
-    });
+    await mkdir(
+      nodePath.join(destination, "packages/backend/convex/_generated"),
+      {
+        recursive: true,
+      }
+    );
     await git("init");
     await git("config", "user.name", "create-app test");
     await git("config", "user.email", "create-app@example.com");
-    await writeFile(generatedFile, "// first\n", "utf8");
-    await writeFile(join(destination, "notes.md"), "first\n", "utf8");
+    await writeFile(generatedFile, "// first\n", "utf-8");
+    await writeFile(nodePath.join(destination, "notes.md"), "first\n", "utf-8");
     expect(await commitProject(destination)).toBe("committed");
 
-    await writeFile(generatedFile, "// second\n", "utf8");
-    await writeFile(join(destination, "notes.md"), "second\n", "utf8");
+    await writeFile(generatedFile, "// second\n", "utf-8");
+    await writeFile(
+      nodePath.join(destination, "notes.md"),
+      "second\n",
+      "utf-8"
+    );
     await Promise.all(
       ["convex", "private-notes"].map(async (skill) => {
-        await mkdir(join(destination, ".agents/skills", skill), {
+        await mkdir(nodePath.join(destination, ".agents/skills", skill), {
           recursive: true,
         });
         await writeFile(
-          join(destination, ".agents/skills", skill, "SKILL.md"),
+          nodePath.join(destination, ".agents/skills", skill, "SKILL.md"),
           `# ${skill}\n`,
-          "utf8"
+          "utf-8"
         );
       })
     );
-    await writeFile(join(destination, "AGENTS.md"), "# Agents\n", "utf8");
+    await writeFile(
+      nodePath.join(destination, "AGENTS.md"),
+      "# Agents\n",
+      "utf-8"
+    );
     expect(await commitProject(destination)).toBe("updated-generated-files");
 
     expect(await git("status", "--porcelain", "--untracked-files=all")).toBe(
@@ -572,16 +616,22 @@ describe("template integration", () => {
   });
 
   test("rejects a destination inside the nearest parent workspace", async () => {
-    const root = join(outputRoot, "parent-workspaces");
+    const root = nodePath.join(outputRoot, "parent-workspaces");
     const writePackage = async (directory: string, contents: string) => {
-      await mkdir(join(root, directory), { recursive: true });
-      await writeFile(join(root, directory, "package.json"), contents, "utf8");
-    };
-    const rejection = (path: string): Promise<string | undefined> =>
-      assertOutsideParentWorkspace(join(root, path)).then(
-        () => undefined,
-        (error: Error) => error.message
+      await mkdir(nodePath.join(root, directory), { recursive: true });
+      await writeFile(
+        nodePath.join(root, directory, "package.json"),
+        contents,
+        "utf-8"
       );
+    };
+    const rejection = async (path: string): Promise<string | undefined> => {
+      try {
+        await assertOutsideParentWorkspace(nodePath.join(root, path));
+      } catch (error) {
+        return error instanceof Error ? error.message : String(error);
+      }
+    };
     await writePackage(
       ".",
       JSON.stringify({
@@ -608,7 +658,7 @@ describe("template integration", () => {
     expect(await rejection("plain/foo")).toContain(`at ${root},`);
     expect(await rejection("broken/foo")).toContain(`at ${root},`);
     expect(await rejection("near/pkg/foo")).toContain(
-      `at ${join(root, "near")},`
+      `at ${nodePath.join(root, "near")},`
     );
     expect(await rejection("apps/skip")).toBeUndefined();
     expect(await rejection("unrelated/foo")).toBeUndefined();
@@ -616,7 +666,7 @@ describe("template integration", () => {
   });
 
   test("reports a missing git identity with the commands that set it", async () => {
-    const destination = join(outputRoot, "git-identity");
+    const destination = nodePath.join(outputRoot, "git-identity");
     const git = (...args: string[]): Promise<string> =>
       runCommand({ command: ["git", ...args], cwd: destination });
     await mkdir(destination, { recursive: true });
@@ -635,7 +685,7 @@ describe("template integration", () => {
   });
 
   test("tells a generated project from a path that is not one", async () => {
-    const destination = join(outputRoot, "resume-target");
+    const destination = nodePath.join(outputRoot, "resume-target");
     await expect(assertGeneratedProject(destination)).rejects.toThrow(
       `No generated project found at ${destination}.`
     );
@@ -654,7 +704,7 @@ describe("template integration", () => {
   });
 
   test("treats a project as prepared after setup state or a commit exists", async () => {
-    const destination = join(outputRoot, "prepared-project");
+    const destination = nodePath.join(outputRoot, "prepared-project");
     const projectRequest = request({
       capability: "plain",
       electron: false,
@@ -669,7 +719,7 @@ describe("template integration", () => {
     expect(await isProjectPrepared(destination)).toBe(false);
 
     const statePath = setupStatePath(destination);
-    await writeFile(statePath, "{}\n", "utf8");
+    await writeFile(statePath, "{}\n", "utf-8");
     expect(await isProjectPrepared(destination)).toBe(true);
     await rm(statePath);
 

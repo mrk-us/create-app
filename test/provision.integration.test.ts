@@ -1,7 +1,8 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { mkdtemp, readFile, rm, stat } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join, resolve } from "node:path";
+import nodePath from "node:path";
+
 import { PromptCancelledError } from "../src/clack-prompts";
 import type { ProjectRequest } from "../src/domain";
 import { projectSlug } from "../src/domain";
@@ -21,8 +22,11 @@ import {
   writeSetupState,
 } from "../src/setup-files";
 
-const templateCheckout = resolve(import.meta.dir, "../../starter-boilerplate");
-const PLACEHOLDER_SECRET_PATTERN = /^whsec_[\w-]{43}$/;
+const templateCheckout = nodePath.resolve(
+  import.meta.dir,
+  "../../starter-boilerplate"
+);
+const PLACEHOLDER_SECRET_PATTERN = /^whsec_[\w-]{43}$/u;
 let outputRoot = "";
 
 const request: ProjectRequest = {
@@ -86,7 +90,7 @@ const createExecutor = (
     if (has(options, "deployment", "create")) {
       const reference = options.command[options.command.indexOf("create") + 1];
       mutations.push(`convex.deployment:${reference}`);
-      await upsertEnvFile(join(destination, ".env.local"), {
+      await upsertEnvFile(nodePath.join(destination, ".env.local"), {
         CONVEX_DEPLOYMENT: "dev:swift-otter-123",
         CONVEX_SITE_URL: "https://swift-otter-123.convex.site",
         CONVEX_URL: "https://swift-otter-123.convex.cloud",
@@ -106,7 +110,7 @@ const createExecutor = (
       convexPushes += 1;
       mutations.push(`convex.push.${convexPushes}`);
       if (convexPushes === 1) {
-        await upsertEnvFile(join(destination, ".env.local"), {
+        await upsertEnvFile(nodePath.join(destination, ".env.local"), {
           WORKOS_API_KEY: "sk_test_workos",
           WORKOS_CLIENT_ID: "client_test",
         });
@@ -260,7 +264,7 @@ const prompts = (
 });
 
 const generate = async (name: string): Promise<string> => {
-  const destination = join(outputRoot, name);
+  const destination = nodePath.join(outputRoot, name);
   await composeProject({
     destination,
     request,
@@ -274,19 +278,30 @@ const setupState = async (destination: string) =>
   await readSetupState(destination);
 
 beforeAll(async () => {
-  outputRoot = await mkdtemp(join(tmpdir(), "create-app-provision-"));
+  outputRoot = await mkdtemp(nodePath.join(tmpdir(), "create-app-provision-"));
 });
 
 afterAll(async () => {
   await rm(outputRoot, { force: true, recursive: true });
 });
 
+const placeholderFromSetup = async (name: string) => {
+  const destination = await generate(name);
+  const updates: Record<string, string | undefined>[] = [];
+  await provisionProject({
+    destination,
+    execute: createExecutor(destination, [], updates),
+    prompts: prompts([]),
+  });
+  return updates[0]?.WORKOS_WEBHOOK_SECRET;
+};
+
 describe("provider provisioning", () => {
   test("uses the installed Convex version without downloading it", async () => {
     const installedConvex = JSON.parse(
       await readFile(
-        join(templateCheckout, "node_modules/convex/package.json"),
-        "utf8"
+        nodePath.join(templateCheckout, "node_modules/convex/package.json"),
+        "utf-8"
       )
     );
     const command = convexCommand("--version");
@@ -311,7 +326,7 @@ describe("provider provisioning", () => {
   });
 
   test("provisions a Convex-only selection without empty provider env writes", async () => {
-    const destination = join(outputRoot, "convex-only");
+    const destination = nodePath.join(outputRoot, "convex-only");
     const convexRequest: ProjectRequest = {
       displayName: "Convex App",
       selection: {
@@ -348,14 +363,14 @@ describe("provider provisioning", () => {
     ]);
     expect(convexEnvironmentUpdates).toEqual([]);
     expect(
-      await readEnvFile(join(destination, "apps/app/.env.local"))
+      await readEnvFile(nodePath.join(destination, "apps/app/.env.local"))
     ).toMatchObject({
       NEXT_PUBLIC_CONVEX_URL: "https://swift-otter-123.convex.cloud",
     });
   });
 
   test("configures the full selection and resumes without duplicate writes", async () => {
-    const destination = join(outputRoot, "full-tanstack");
+    const destination = nodePath.join(outputRoot, "full-tanstack");
     await composeProject({
       destination,
       request,
@@ -410,7 +425,9 @@ describe("provider provisioning", () => {
       false
     );
 
-    const appEnv = await readEnvFile(join(destination, "apps/app/.env.local"));
+    const appEnv = await readEnvFile(
+      nodePath.join(destination, "apps/app/.env.local")
+    );
     expect(appEnv).toMatchObject({
       VITE_CONVEX_URL: "https://swift-otter-123.convex.cloud",
       WORKOS_API_KEY: "sk_test_workos",
@@ -420,7 +437,7 @@ describe("provider provisioning", () => {
     expect(appEnv.WORKOS_COOKIE_PASSWORD?.length).toBeGreaterThanOrEqual(32);
 
     const backendEnv = await readEnvFile(
-      join(destination, "packages/backend/.env.local")
+      nodePath.join(destination, "packages/backend/.env.local")
     );
     expect(backendEnv).toMatchObject({
       RESEND_API_KEY: "re_bootstrap",
@@ -444,8 +461,8 @@ describe("provider provisioning", () => {
     });
 
     const stateContents = await readFile(
-      join(destination, ".starter/setup-state.json"),
-      "utf8"
+      nodePath.join(destination, ".starter/setup-state.json"),
+      "utf-8"
     );
     expect(stateContents).not.toContain("sk_test_");
     expect(stateContents).not.toContain("re_bootstrap");
@@ -454,9 +471,10 @@ describe("provider provisioning", () => {
     expect(stateContents).not.toContain(
       backendEnv.WORKOS_ACTION_SECRET ?? "missing action secret"
     );
-    expect(
-      (await stat(join(destination, ".starter/setup-state.json"))).mode % 512
-    ).toBe(0o600);
+    const setupStateFile = await stat(
+      nodePath.join(destination, ".starter/setup-state.json")
+    );
+    expect(setupStateFile.mode % 512).toBe(0o600);
 
     const mutationCount = mutations.length;
     await provisionProject({
@@ -468,7 +486,7 @@ describe("provider provisioning", () => {
   });
 
   test("uses a Dashboard sandbox without creating a claimable sandbox", async () => {
-    const destination = join(outputRoot, "dashboard-stripe");
+    const destination = nodePath.join(outputRoot, "dashboard-stripe");
     await composeProject({
       destination,
       request,
@@ -495,12 +513,14 @@ describe("provider provisioning", () => {
       source: "dashboard",
     });
     expect(
-      await readEnvFile(join(destination, "packages/backend/.env.local"))
+      await readEnvFile(
+        nodePath.join(destination, "packages/backend/.env.local")
+      )
     ).toMatchObject({ STRIPE_SECRET_KEY: "rk_test_dashboard" });
   });
 
   test("switches an unclaimed sandbox to a Dashboard sandbox", async () => {
-    const destination = join(outputRoot, "replace-claimable-stripe");
+    const destination = nodePath.join(outputRoot, "replace-claimable-stripe");
     await composeProject({
       destination,
       request,
@@ -528,12 +548,14 @@ describe("provider provisioning", () => {
     });
     expect(state?.providers?.stripe?.claimUrl).toBeUndefined();
     expect(
-      await readEnvFile(join(destination, "packages/backend/.env.local"))
+      await readEnvFile(
+        nodePath.join(destination, "packages/backend/.env.local")
+      )
     ).toMatchObject({ STRIPE_SECRET_KEY: "rk_test_dashboard" });
   });
 
   test("recovers a created WorkOS webhook without creating a duplicate", async () => {
-    const destination = join(outputRoot, "workos-resume");
+    const destination = nodePath.join(outputRoot, "workos-resume");
     await composeProject({
       destination,
       request,
@@ -582,12 +604,14 @@ describe("provider provisioning", () => {
       mutations.filter((mutation) => mutation === "workos.webhook")
     ).toHaveLength(1);
     expect(
-      await readEnvFile(join(destination, "packages/backend/.env.local"))
+      await readEnvFile(
+        nodePath.join(destination, "packages/backend/.env.local")
+      )
     ).toMatchObject({ WORKOS_WEBHOOK_SECRET: "workos_signing_secret" });
   });
 
   test("revalidates a completed Stripe product stage on resume", async () => {
-    const destination = join(outputRoot, "stripe-product-resume");
+    const destination = nodePath.join(outputRoot, "stripe-product-resume");
     await composeProject({
       destination,
       request,
@@ -638,7 +662,7 @@ describe("provider provisioning", () => {
   });
 
   test("reuses the entered Resend key after a webhook failure", async () => {
-    const destination = join(outputRoot, "resend-resume");
+    const destination = nodePath.join(outputRoot, "resend-resume");
     await composeProject({
       destination,
       request,
@@ -690,7 +714,7 @@ describe("provider provisioning", () => {
   });
 
   test("keeps the entered Resend details when an earlier stage fails", async () => {
-    const destination = join(outputRoot, "resend-earlier-failure");
+    const destination = nodePath.join(outputRoot, "resend-earlier-failure");
     await composeProject({
       destination,
       request,
@@ -731,12 +755,16 @@ describe("provider provisioning", () => {
 
     expect(resumedPromptCalls).not.toContain("resend-key");
     expect(resumedPromptCalls).not.toContain("resend-from");
-    const backendEnvPath = join(destination, "packages/backend/.env.local");
+    const backendEnvPath = nodePath.join(
+      destination,
+      "packages/backend/.env.local"
+    );
     expect(await readEnvFile(backendEnvPath)).toMatchObject({
       RESEND_API_KEY: "re_bootstrap",
       RESEND_FROM_EMAIL: "onboarding@resend.dev",
     });
-    expect((await stat(backendEnvPath)).mode % 0o1000).toBe(0o600);
+    const backendEnvFile = await stat(backendEnvPath);
+    expect(backendEnvFile.mode % 0o1000).toBe(0o600);
   });
 
   test.each(["claimable", "dashboard"] as const)(
@@ -853,7 +881,7 @@ describe("provider provisioning", () => {
   });
 
   test("declining consent cancels setup and saves nothing", async () => {
-    const destination = join(outputRoot, "declined-consent");
+    const destination = nodePath.join(outputRoot, "declined-consent");
     await composeProject({
       destination,
       request,
@@ -878,7 +906,9 @@ describe("provider provisioning", () => {
 
     expect(mutations).toEqual([]);
     expect(
-      await readEnvFile(join(destination, "packages/backend/.env.local"))
+      await readEnvFile(
+        nodePath.join(destination, "packages/backend/.env.local")
+      )
     ).not.toHaveProperty("RESEND_API_KEY");
   });
 
@@ -1004,7 +1034,7 @@ describe("provider provisioning", () => {
   });
 
   test("runs from flags and environment values without prompts", async () => {
-    const destination = join(outputRoot, "agent-stripe");
+    const destination = nodePath.join(outputRoot, "agent-stripe");
     await composeProject({
       destination,
       request,
@@ -1024,7 +1054,7 @@ describe("provider provisioning", () => {
       }
       const result = await baseExecutor(options);
       if (has(options, "dev", "--once")) {
-        await upsertEnvFile(join(destination, ".env.local"), {
+        await upsertEnvFile(nodePath.join(destination, ".env.local"), {
           WORKOS_API_KEY: "",
           WORKOS_CLIENT_ID: "",
         });
@@ -1032,9 +1062,12 @@ describe("provider provisioning", () => {
       return result;
     };
     // A key saved by an interrupted run is replaced by the one passed now.
-    await upsertEnvFile(join(destination, "packages/backend/.env.local"), {
-      STRIPE_SECRET_KEY: "rk_test_stale",
-    });
+    await upsertEnvFile(
+      nodePath.join(destination, "packages/backend/.env.local"),
+      {
+        STRIPE_SECRET_KEY: "rk_test_stale",
+      }
+    );
     const promptCalls: string[] = [];
     const reports: string[] = [];
     await provisionProject({
@@ -1053,12 +1086,14 @@ describe("provider provisioning", () => {
 
     expect(promptCalls).toEqual([]);
     expect(reports[0]).toStartWith("Creating these development resources:");
-    expect(lookups.sort()).toEqual(["WORKOS_API_KEY", "WORKOS_CLIENT_ID"]);
+    expect(lookups.toSorted()).toEqual(["WORKOS_API_KEY", "WORKOS_CLIENT_ID"]);
     expect(
-      await readEnvFile(join(destination, "apps/app/.env.local"))
+      await readEnvFile(nodePath.join(destination, "apps/app/.env.local"))
     ).toMatchObject({ WORKOS_CLIENT_ID: "client_test" });
     expect(
-      await readEnvFile(join(destination, "packages/backend/.env.local"))
+      await readEnvFile(
+        nodePath.join(destination, "packages/backend/.env.local")
+      )
     ).toMatchObject({ STRIPE_SECRET_KEY: "rk_test_dashboard" });
   });
 
@@ -1259,7 +1294,10 @@ describe("provider provisioning", () => {
   test("replaces only the Resend webhook at this deployment's URL", async () => {
     const destination = await generate("resend-lost-reply");
     const preset = JSON.parse(
-      await readFile(join(destination, ".starter/preset.json"), "utf8")
+      await readFile(
+        nodePath.join(destination, ".starter/preset.json"),
+        "utf-8"
+      )
     );
     const baseExecutor = createExecutor(destination, [], []);
     const deleted: string[] = [];
@@ -1288,14 +1326,19 @@ describe("provider provisioning", () => {
 
     expect(deleted).toEqual(["stale"]);
     expect(
-      await readEnvFile(join(destination, "packages/backend/.env.local"))
+      await readEnvFile(
+        nodePath.join(destination, "packages/backend/.env.local")
+      )
     ).toMatchObject({ RESEND_WEBHOOK_SECRET: "whsec_resend" });
   });
 
   test("replaces only the Stripe webhook at this deployment's URL", async () => {
     const destination = await generate("stripe-lost-reply");
     const preset = JSON.parse(
-      await readFile(join(destination, ".starter/preset.json"), "utf8")
+      await readFile(
+        nodePath.join(destination, ".starter/preset.json"),
+        "utf-8"
+      )
     );
     const baseExecutor = createExecutor(destination, [], []);
     const deleted: string[] = [];
@@ -1326,7 +1369,9 @@ describe("provider provisioning", () => {
 
     expect(deleted).toEqual(["we_stale"]);
     expect(
-      await readEnvFile(join(destination, "packages/backend/.env.local"))
+      await readEnvFile(
+        nodePath.join(destination, "packages/backend/.env.local")
+      )
     ).toMatchObject({ STRIPE_WEBHOOK_SECRET: "whsec_stripe" });
   });
 
@@ -1413,17 +1458,6 @@ describe("provider provisioning", () => {
   });
 
   test("generates a different placeholder webhook secret for each setup", async () => {
-    const placeholderFromSetup = async (name: string) => {
-      const destination = await generate(name);
-      const updates: Record<string, string | undefined>[] = [];
-      await provisionProject({
-        destination,
-        execute: createExecutor(destination, [], updates),
-        prompts: prompts([]),
-      });
-      return updates[0]?.WORKOS_WEBHOOK_SECRET;
-    };
-
     const first = await placeholderFromSetup("placeholder-one");
     const second = await placeholderFromSetup("placeholder-two");
 
@@ -1438,7 +1472,7 @@ describe("provider provisioning", () => {
     const execute: CommandExecutor = async (options) => {
       if (has(options, "@stripe/cli@1.50.5", "products", "retrieve")) {
         const { WORKOS_ACTION_SECRET: actionSecret } = await readEnvFile(
-          join(destination, "packages/backend/.env.local")
+          nodePath.join(destination, "packages/backend/.env.local")
         );
         return {
           exitCode: 1,
@@ -1453,14 +1487,14 @@ describe("provider provisioning", () => {
       destination,
       execute,
       prompts: prompts([]),
-    }).catch((caught: unknown) => caught);
+    }).catch((error_: unknown) => error_);
 
     const { WORKOS_ACTION_SECRET: actionSecret } = await readEnvFile(
-      join(destination, "packages/backend/.env.local")
+      nodePath.join(destination, "packages/backend/.env.local")
     );
     const stored = await readFile(
-      join(destination, ".starter/setup-state.json"),
-      "utf8"
+      nodePath.join(destination, ".starter/setup-state.json"),
+      "utf-8"
     );
     for (const text of [(error as Error).message, stored]) {
       expect(text).toContain("request failed key=[redacted]");
@@ -1484,7 +1518,7 @@ describe("provider provisioning", () => {
       destination,
       execute,
       prompts: prompts([]),
-    }).catch((caught: unknown) => caught);
+    }).catch((error_: unknown) => error_);
 
     expect((error as Error).message).toContain(
       "Invalid key provided: [redacted]"
@@ -1509,7 +1543,7 @@ describe("provider provisioning", () => {
       destination,
       execute,
       prompts: prompts([]),
-    }).catch((caught: unknown) => caught);
+    }).catch((error_: unknown) => error_);
 
     expect((error as Error).message).toBe(
       "Convex development push failed.\nSee the output above."

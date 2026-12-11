@@ -30,17 +30,17 @@ export interface PromptClient {
   selectFramework: () => Promise<Framework>;
 }
 
-const SLUG_SEPARATOR_PATTERN = /[^a-z0-9]+/g;
-const SLUG_EDGE_PATTERN = /^-+|-+$/g;
+const SLUG_SEPARATOR_PATTERN = /[^a-z0-9]+/gu;
+const SLUG_EDGE_PATTERN = /^-+|-+$/gu;
 const MAX_SLUG_LENGTH = 64;
 
 export const projectSlug = (displayName: string): string =>
   displayName
     .normalize("NFKD")
-    .replace(/[\u0300-\u036f]/g, "")
+    .replaceAll(/[\u0300-\u036F]/gu, "")
     .toLowerCase()
-    .replace(SLUG_SEPARATOR_PATTERN, "-")
-    .replace(SLUG_EDGE_PATTERN, "");
+    .replaceAll(SLUG_SEPARATOR_PATTERN, "-")
+    .replaceAll(SLUG_EDGE_PATTERN, "");
 
 export const validateProjectName = (
   value: string | undefined
@@ -189,14 +189,18 @@ export const requiredProviders = (selection: ProjectSelection): string[] => {
   }
 
   switch (selection.capability) {
-    case "plain":
+    case "plain": {
       return [];
-    case "convex":
+    }
+    case "convex": {
       return ["Convex"];
-    case "auth":
+    }
+    case "auth": {
       return ["Convex", "WorkOS", "Resend"];
-    case "stripe":
+    }
+    case "stripe": {
       return ["Convex", "WorkOS", "Resend", "Stripe"];
+    }
     default: {
       const exhaustive: never = selection.capability;
       return exhaustive;

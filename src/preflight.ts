@@ -1,9 +1,10 @@
 import { version as bunVersion, semver } from "bun";
+
 import packageJson from "../package.json" with { type: "json" };
 import { runCommand } from "./generate";
 
 const SUPPORTED_NODE_VERSIONS = ">=26.0.0";
-const NODE_VERSION_PATTERN = /^v?(\d+)\.(\d+)\.(\d+)/;
+const NODE_VERSION_PATTERN = /^v?(?<major>\d+)\.(?<minor>\d+)\.(?<patch>\d+)/u;
 
 interface NodeVersion {
   major: number;
@@ -12,20 +13,16 @@ interface NodeVersion {
 }
 
 export const parseNodeVersion = (value: string): NodeVersion | null => {
-  const match = NODE_VERSION_PATTERN.exec(value.trim());
-  if (!match) {
-    return null;
-  }
-
-  const [, major, minor, patch] = match;
+  const { major, minor, patch } =
+    NODE_VERSION_PATTERN.exec(value.trim())?.groups ?? {};
   if (!(major && minor && patch)) {
     return null;
   }
 
   return {
-    major: Number.parseInt(major, 10),
-    minor: Number.parseInt(minor, 10),
-    patch: Number.parseInt(patch, 10),
+    major: Number(major),
+    minor: Number(minor),
+    patch: Number(patch),
   };
 };
 

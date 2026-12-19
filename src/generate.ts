@@ -358,7 +358,6 @@ const runSkillInstallation = async (
   }
 };
 
-/** Skills are optional, so a failure is returned as a command to retry. */
 export const runSkillInstallations = async (
   destination: string,
   installations: SkillInstallation[]
@@ -419,10 +418,7 @@ const countCommits = (destination: string): Promise<string> =>
     cwd: destination,
   });
 
-/**
- * Installs, checks, and skills finish before provider setup writes its state,
- * and the first commit comes after all of them.
- */
+// Setup state is written after installs, checks, and skills finish.
 export const isProjectPrepared = async (
   destination: string
 ): Promise<boolean> =>

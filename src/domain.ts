@@ -91,7 +91,6 @@ const CAPABILITIES: readonly Capability[] = [
   "stripe",
 ];
 
-/** Parses a selection ID such as `next-stripe-marketing`, the inverse of `selectionId`. */
 export const selectionFromId = (id: string): ProjectSelection => {
   if (id === "marketing-only") {
     return { kind: "marketing-only" };

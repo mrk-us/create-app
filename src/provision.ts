@@ -116,7 +116,6 @@ export type CommandExecutor = (
   options: CommandOptions
 ) => Promise<CommandResult>;
 
-/** Provider answers supplied through the environment instead of prompts */
 export interface ProviderEnvironment {
   convexTeam: string | undefined;
   resendApiKey: string | undefined;
@@ -130,11 +129,7 @@ const PROVIDER_KEY_VARIABLES = [
   "CREATE_APP_STRIPE_API_KEY",
 ];
 
-/**
- * Reads the provider answers and removes the keys from process.env, so that
- * installs, checks and other commands never inherit them. Each key reaches
- * only the provider commands that need it.
- */
+// Deletes secret keys from process.env so child commands do not inherit them.
 export const takeProviderEnvironment = (): ProviderEnvironment => {
   const { env } = process;
   const environment = {
@@ -157,12 +152,10 @@ const NO_PROVIDER_ENVIRONMENT: ProviderEnvironment = {
 };
 
 export interface ProvisionOptions {
-  /** Create the listed resources without asking for confirmation */
   assumeYes?: boolean;
   destination: string;
   environment?: ProviderEnvironment;
   execute?: CommandExecutor;
-  /** Whether a person can answer Convex's login prompt */
   interactiveTerminal?: boolean;
   prompts: ProvisionPromptClient;
   report?: (message: string) => void;
@@ -567,7 +560,6 @@ const collectStripeInputs = async ({
   };
 };
 
-/** The status the Convex CLI reports once someone is logged in. */
 const ensureConvexLogin = async (
   destination: string,
   execute: CommandExecutor,

@@ -10,7 +10,7 @@
         "ultracite": "8.3.2",
       },
       "devDependencies": {
-        "@mrk-us/oxlint-plugin": "^0.1.1",
+        "@mrk-us/oxlint-plugin": "^0.2.0",
         "@types/bun": "1.4.4",
         "eslint": "10.16.0",
         "eslint-plugin-regexp": "3.3.3",
@@ -66,7 +66,7 @@
 
     "@keyv/serialize": ["@keyv/serialize@1.1.1", "", {}, "sha512-dXn3FZhPv0US+7dtJsIi2R+c7qWYiReoEh5zUntWCf4oSpMNib8FDhSoed6m3QyZdx5hK7iLFkYk3rNxwt8vTA=="],
 
-    "@mrk-us/oxlint-plugin": ["@mrk-us/oxlint-plugin@0.1.1", "", { "dependencies": { "@oxlint/plugins": "^1.96.0" }, "peerDependencies": { "oxlint": ">=1.0.0" } }, "sha512-5assBF0lQyuFE79KVwCezR1hS+rkJ8Vx84zD5QxsNNGeNzZC80dYl2DuwiO6suo4DPRU4waeUmJzvNvPFQgEtg=="],
+    "@mrk-us/oxlint-plugin": ["@mrk-us/oxlint-plugin@0.2.0", "", { "dependencies": { "@oxlint/plugins": "^1.96.0" }, "peerDependencies": { "oxlint": ">=1.0.0" } }, "sha512-3t++NLwturm/t7G4ze28iSoDE1eQqG5DFTCuSsPzZ9hVNewCpjrN495YLLA3dplf/Z1dEDJ6c2l3nhEyURRCPQ=="],
 
     "@nodelib/fs.scandir": ["@nodelib/fs.scandir@2.1.5", "", { "dependencies": { "@nodelib/fs.stat": "2.0.5", "run-parallel": "^1.1.9" } }, "sha512-vq24Bq3ym5HEQm2NKCr3yXDwjc7vTsEThRDnkp2DK9p1uqLR+DHurm/NOTo0KG7HYHU7eppKZj3MyqYuMBf62g=="],
 

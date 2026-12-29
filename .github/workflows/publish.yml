@@ -56,6 +56,19 @@ jobs:
         run: bun run validate
         working-directory: create-app
 
+      - name: Generate a project with the packed CLI
+        working-directory: create-app
+        run: |
+          consumer="$(mktemp -d)"
+          bun pm pack --filename "$consumer/create-app.tgz"
+          cd "$consumer"
+          echo '{}' > package.json
+          bun add ./create-app.tgz
+          bunx --no-install @mrk-us/create-app --template-path "$GITHUB_WORKSPACE/starter-boilerplate" \
+            --name Example --preset tanstack-stripe-marketing --skip-install
+          test -d example/.git
+          grep -F '"name": "example"' example/package.json
+
       - name: Check package version
         id: package
         shell: bash

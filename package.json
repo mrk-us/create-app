@@ -1,6 +1,6 @@
 {
   "name": "@mrk-us/create-app",
-  "version": "0.1.13",
+  "version": "0.1.14",
   "description": "Create a composable mrk.us application",
   "repository": {
     "type": "git",
@@ -10,7 +10,6 @@
     "create-app": "dist/index.js"
   },
   "files": [
-    "oxfmt.format.mts",
     "dist",
     "README.md"
   ],

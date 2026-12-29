@@ -100,7 +100,6 @@ const DEFAULT_TEMPLATE_SOURCE = {
   repositoryUrl: "https://github.com/mrk-us/starter-boilerplate.git",
 } satisfies TemplateSource;
 
-const PACKAGE_ROOT = nodePath.resolve(import.meta.dir, "..");
 // The package exports map hides bin/, so locate it from package.json.
 const oxfmtBinaryPath = (): string =>
   nodePath.join(
@@ -109,7 +108,7 @@ const oxfmtBinaryPath = (): string =>
     "oxfmt"
   );
 const oxfmtConfigPath = (): string =>
-  nodePath.join(PACKAGE_ROOT, "oxfmt.format.mts");
+  resolveSync("ultracite/oxfmt", import.meta.dir);
 
 const isJsonObject = (value: unknown): value is JsonObject =>
   typeof value === "object" && value !== null && !Array.isArray(value);

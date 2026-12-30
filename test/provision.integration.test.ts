@@ -27,6 +27,8 @@ const templateCheckout = nodePath.resolve(
   "../../starter-boilerplate"
 );
 const PLACEHOLDER_SECRET_PATTERN = /^whsec_[\w-]{43}$/u;
+const CLOUDFLARE_ACCOUNT_ID = "0123456789abcdef0123456789abcdef";
+const CLOUDFLARE_EMAIL_API_TOKEN = "cloudflare_email_token";
 let outputRoot = "";
 
 const request: ProjectRequest = {
@@ -146,21 +148,6 @@ const createExecutor = (
         })
       );
     }
-    if (has(options, "resend-cli@2.16.0", "--version")) {
-      return successful("resend-cli v2.16.0");
-    }
-    if (has(options, "resend-cli@2.16.0", "api-keys", "list")) {
-      return successful('{"object":"list","data":[]}');
-    }
-    if (has(options, "resend-cli@2.16.0", "webhooks", "list")) {
-      return successful('{"object":"list","data":[]}');
-    }
-    if (has(options, "resend-cli@2.16.0", "webhooks", "create")) {
-      mutations.push("resend.webhook");
-      return successful(
-        '{"id":"resend_webhook_123","signing_secret":"whsec_resend"}'
-      );
-    }
     if (has(options, "@stripe/cli@1.50.5", "--version")) {
       return successful("stripe version 1.50.5");
     }
@@ -229,6 +216,14 @@ const prompts = (
   stripeSetupMethod: "claimable" | "dashboard" = "claimable",
   stripeClaimChoice: "claimed" | "dashboard" = "claimed"
 ): ProvisionPromptClient => ({
+  cloudflareAccountId: () => {
+    calls.push("cloudflare-account");
+    return Promise.resolve(CLOUDFLARE_ACCOUNT_ID);
+  },
+  cloudflareEmailApiToken: () => {
+    calls.push("cloudflare-token");
+    return Promise.resolve(CLOUDFLARE_EMAIL_API_TOKEN);
+  },
   confirmProvisioning: (summary) => {
     calls.push(`confirm:${summary}`);
     return Promise.resolve(true);
@@ -236,14 +231,6 @@ const prompts = (
   convexTeam: () => {
     calls.push("convex-team");
     return Promise.resolve("unused-team");
-  },
-  resendApiKey: () => {
-    calls.push("resend-key");
-    return Promise.resolve("re_bootstrap");
-  },
-  resendFromEmail: () => {
-    calls.push("resend-from");
-    return Promise.resolve("onboarding@resend.dev");
   },
   stripeApiKey: () => {
     calls.push("stripe-api-key");
@@ -358,7 +345,7 @@ describe("provider provisioning", () => {
 
     expect(mutations).toEqual([
       "convex.project",
-      "convex.deployment:acme-team:convex-app:dev/create-app",
+      "convex.deployment:acme-team:convex-app:dev/app",
       "convex.push.1",
     ]);
     expect(convexEnvironmentUpdates).toEqual([]);
@@ -400,10 +387,9 @@ describe("provider provisioning", () => {
     expect(state?.completedStages).toContain("convex.final-push");
     expect(mutations).toEqual([
       "convex.project",
-      "convex.deployment:acme-team:acme-books:dev/create-app",
+      "convex.deployment:acme-team:acme-books:dev/app",
       "convex.push.1",
       "workos.webhook",
-      "resend.webhook",
       "stripe.sandbox",
       "stripe.product",
       "stripe.price.month",
@@ -414,8 +400,8 @@ describe("provider provisioning", () => {
     ]);
     expect(promptCalls).toEqual([
       expect.stringContaining("Convex project and cloud dev deployment"),
-      "resend-key",
-      "resend-from",
+      "cloudflare-account",
+      "cloudflare-token",
       "stripe-setup",
       "stripe-email:developer@example.com",
       "stripe-claim",
@@ -440,9 +426,9 @@ describe("provider provisioning", () => {
       nodePath.join(destination, "packages/backend/.env.local")
     );
     expect(backendEnv).toMatchObject({
-      RESEND_API_KEY: "re_bootstrap",
-      RESEND_FROM_EMAIL: "onboarding@resend.dev",
-      RESEND_WEBHOOK_SECRET: "whsec_resend",
+      CLOUDFLARE_ACCOUNT_ID,
+      CLOUDFLARE_EMAIL_API_TOKEN,
+      EMAIL_FROM: "no-reply@unremarkable.design",
       STRIPE_PORTAL_CONFIGURATION_ID: "bpc_app",
       STRIPE_SECRET_KEY: "rkcs_stripe",
       STRIPE_WEBHOOK_SECRET: "whsec_stripe",
@@ -454,7 +440,9 @@ describe("provider provisioning", () => {
       WORKOS_WEBHOOK_SECRET: expect.stringMatching(PLACEHOLDER_SECRET_PATTERN),
     });
     expect(convexEnvironmentUpdates.at(-1)).toMatchObject({
-      RESEND_API_KEY: "re_bootstrap",
+      CLOUDFLARE_ACCOUNT_ID,
+      CLOUDFLARE_EMAIL_API_TOKEN,
+      EMAIL_FROM: "no-reply@unremarkable.design",
       STRIPE_SECRET_KEY: "rkcs_stripe",
       WORKOS_ACTION_SECRET: backendEnv.WORKOS_ACTION_SECRET,
       WORKOS_WEBHOOK_SECRET: "workos_signing_secret",
@@ -465,7 +453,7 @@ describe("provider provisioning", () => {
       "utf-8"
     );
     expect(stateContents).not.toContain("sk_test_");
-    expect(stateContents).not.toContain("re_bootstrap");
+    expect(stateContents).not.toContain(CLOUDFLARE_EMAIL_API_TOKEN);
     expect(stateContents).not.toContain("whsec_");
     expect(stateContents).not.toContain("workos_signing_secret");
     expect(stateContents).not.toContain(
@@ -661,60 +649,8 @@ describe("provider provisioning", () => {
     ).toHaveLength(2);
   });
 
-  test("reuses the entered Resend key after a webhook failure", async () => {
-    const destination = nodePath.join(outputRoot, "resend-resume");
-    await composeProject({
-      destination,
-      request,
-      templatePath: templateCheckout,
-    });
-    await applyProjectNaming({
-      destination,
-      request,
-    });
-
-    const mutations: string[] = [];
-    const baseExecutor = createExecutor(destination, mutations, []);
-    let failWebhook = true;
-    const execute: CommandExecutor = async (options) => {
-      if (
-        failWebhook &&
-        has(options, "resend-cli@2.16.0", "webhooks", "create")
-      ) {
-        failWebhook = false;
-        return {
-          exitCode: 1,
-          stderr: "temporary Resend failure",
-          stdout: "",
-        };
-      }
-      return await baseExecutor(options);
-    };
-
-    await expect(
-      provisionProject({
-        destination,
-        execute,
-        prompts: prompts([]),
-      })
-    ).rejects.toThrow("temporary Resend failure");
-    const resumedPromptCalls: string[] = [];
-    await provisionProject({
-      destination,
-      execute,
-      prompts: prompts(resumedPromptCalls),
-    });
-
-    expect(mutations).not.toContain("resend.key");
-    expect(
-      mutations.filter((mutation) => mutation === "resend.webhook")
-    ).toHaveLength(1);
-    expect(resumedPromptCalls).not.toContain("resend-key");
-    expect(resumedPromptCalls).not.toContain("resend-from");
-  });
-
-  test("keeps the entered Resend details when an earlier stage fails", async () => {
-    const destination = nodePath.join(outputRoot, "resend-earlier-failure");
+  test("keeps the entered Cloudflare details when an earlier stage fails", async () => {
+    const destination = nodePath.join(outputRoot, "email-earlier-failure");
     await composeProject({
       destination,
       request,
@@ -743,8 +679,8 @@ describe("provider provisioning", () => {
         prompts: prompts(firstPromptCalls),
       })
     ).rejects.toThrow("temporary WorkOS failure");
-    expect(firstPromptCalls).toContain("resend-key");
-    expect(firstPromptCalls).toContain("resend-from");
+    expect(firstPromptCalls).toContain("cloudflare-account");
+    expect(firstPromptCalls).toContain("cloudflare-token");
 
     const resumedPromptCalls: string[] = [];
     await provisionProject({
@@ -753,15 +689,16 @@ describe("provider provisioning", () => {
       prompts: prompts(resumedPromptCalls),
     });
 
-    expect(resumedPromptCalls).not.toContain("resend-key");
-    expect(resumedPromptCalls).not.toContain("resend-from");
+    expect(resumedPromptCalls).not.toContain("cloudflare-account");
+    expect(resumedPromptCalls).not.toContain("cloudflare-token");
     const backendEnvPath = nodePath.join(
       destination,
       "packages/backend/.env.local"
     );
     expect(await readEnvFile(backendEnvPath)).toMatchObject({
-      RESEND_API_KEY: "re_bootstrap",
-      RESEND_FROM_EMAIL: "onboarding@resend.dev",
+      CLOUDFLARE_ACCOUNT_ID,
+      CLOUDFLARE_EMAIL_API_TOKEN,
+      EMAIL_FROM: "no-reply@unremarkable.design",
     });
     const backendEnvFile = await stat(backendEnvPath);
     expect(backendEnvFile.mode % 0o1000).toBe(0o600);
@@ -909,7 +846,7 @@ describe("provider provisioning", () => {
       await readEnvFile(
         nodePath.join(destination, "packages/backend/.env.local")
       )
-    ).not.toHaveProperty("RESEND_API_KEY");
+    ).not.toHaveProperty("CLOUDFLARE_EMAIL_API_TOKEN");
   });
 
   test("does not pass a surrounding project's deployment to commands", async () => {
@@ -976,7 +913,7 @@ describe("provider provisioning", () => {
     });
 
     expect(commands).toEqual(["login"]);
-    expect(promptCalls[1]).toBe("resend-key");
+    expect(promptCalls[1]).toBe("cloudflare-account");
   });
 
   test("stops and records preflight when Convex login does not complete", async () => {
@@ -1074,9 +1011,10 @@ describe("provider provisioning", () => {
       assumeYes: true,
       destination,
       environment: {
+        cloudflareAccountId: CLOUDFLARE_ACCOUNT_ID,
+        cloudflareEmailApiToken: CLOUDFLARE_EMAIL_API_TOKEN,
         convexTeam: "agent-team",
-        resendApiKey: "re_agent",
-        resendFromEmail: "onboarding@resend.dev",
+        emailFrom: "hello@acme.example",
         stripeApiKey: "rk_test_dashboard",
       },
       execute,
@@ -1094,33 +1032,64 @@ describe("provider provisioning", () => {
       await readEnvFile(
         nodePath.join(destination, "packages/backend/.env.local")
       )
-    ).toMatchObject({ STRIPE_SECRET_KEY: "rk_test_dashboard" });
+    ).toMatchObject({
+      CLOUDFLARE_EMAIL_API_TOKEN,
+      EMAIL_FROM: "hello@acme.example",
+      STRIPE_SECRET_KEY: "rk_test_dashboard",
+    });
+  });
+
+  test("rejects a malformed Cloudflare account ID before creating resources", async () => {
+    const destination = await generate("cloudflare-account-id");
+    const mutations: string[] = [];
+
+    await expect(
+      provisionProject({
+        assumeYes: true,
+        destination,
+        environment: {
+          cloudflareAccountId: "not-an-account",
+          cloudflareEmailApiToken: CLOUDFLARE_EMAIL_API_TOKEN,
+          convexTeam: "agent-team",
+          emailFrom: undefined,
+          stripeApiKey: "rk_test_dashboard",
+        },
+        execute: createExecutor(destination, mutations, []),
+        prompts: prompts([]),
+      })
+    ).rejects.toBeInstanceOf(Error);
+
+    expect(mutations).toEqual([]);
+    const state = await setupState(destination);
+    expect(state?.lastFailure?.stage).toBe("preflight");
   });
 
   test("removes provider keys from the environment children inherit", () => {
     const names = [
+      "CLOUDFLARE_ACCOUNT_ID",
       "CONVEX_TEAM",
-      "CREATE_APP_RESEND_API_KEY",
-      "CREATE_APP_STRIPE_API_KEY",
-      "RESEND_API_KEY",
+      "CLOUDFLARE_EMAIL_API_TOKEN",
+      "STRIPE_SECRET_KEY",
+      "EMAIL_FROM",
     ];
     const original = names.map((name) => process.env[name]);
     Object.assign(process.env, {
+      CLOUDFLARE_ACCOUNT_ID,
       CONVEX_TEAM: "team",
-      CREATE_APP_RESEND_API_KEY: "re_agent",
-      CREATE_APP_STRIPE_API_KEY: " rk_test_agent ",
-      RESEND_API_KEY: "re_shell",
+      CLOUDFLARE_EMAIL_API_TOKEN: ` ${CLOUDFLARE_EMAIL_API_TOKEN} `,
+      STRIPE_SECRET_KEY: " rk_test_agent ",
+      EMAIL_FROM: "hello@acme.example",
     });
     try {
       expect(takeProviderEnvironment()).toEqual({
+        cloudflareAccountId: CLOUDFLARE_ACCOUNT_ID,
+        cloudflareEmailApiToken: CLOUDFLARE_EMAIL_API_TOKEN,
         convexTeam: "team",
-        resendApiKey: "re_agent",
-        resendFromEmail: process.env.RESEND_FROM_EMAIL,
+        emailFrom: "hello@acme.example",
         stripeApiKey: "rk_test_agent",
       });
-      expect(process.env.CREATE_APP_RESEND_API_KEY).toBeUndefined();
-      expect(process.env.CREATE_APP_STRIPE_API_KEY).toBeUndefined();
-      expect(process.env.RESEND_API_KEY).toBeUndefined();
+      expect(process.env.CLOUDFLARE_EMAIL_API_TOKEN).toBeUndefined();
+      expect(process.env.STRIPE_SECRET_KEY).toBeUndefined();
       expect(process.env.CONVEX_TEAM).toBe("team");
     } finally {
       for (const [index, name] of names.entries()) {
@@ -1210,7 +1179,7 @@ describe("provider provisioning", () => {
       "Acme Books",
     ]);
     expect(mutations).toContain(
-      "convex.deployment:acme-team:acme-books-2:dev/create-app"
+      "convex.deployment:acme-team:acme-books-2:dev/app"
     );
     expect(state?.convex?.projectSlug).toBe("acme-books-2");
   });
@@ -1254,7 +1223,7 @@ describe("provider provisioning", () => {
 
     await provisionProject({ destination, execute, prompts: prompts([]) });
 
-    expect(selected).toEqual(["acme-team:acme-books:dev/create-app"]);
+    expect(selected).toEqual(["acme-team:acme-books:dev/app"]);
   });
 
   test("does not select a deployment from an unconfirmed project slug", async () => {
@@ -1289,47 +1258,6 @@ describe("provider provisioning", () => {
     ).rejects.toThrow("already exists");
 
     expect(selected).toEqual([]);
-  });
-
-  test("replaces only the Resend webhook at this deployment's URL", async () => {
-    const destination = await generate("resend-lost-reply");
-    const preset = JSON.parse(
-      await readFile(
-        nodePath.join(destination, ".starter/preset.json"),
-        "utf-8"
-      )
-    );
-    const baseExecutor = createExecutor(destination, [], []);
-    const deleted: string[] = [];
-    const execute: CommandExecutor = async (options) => {
-      if (has(options, "resend-cli@2.16.0", "webhooks", "list")) {
-        return successful(
-          JSON.stringify({
-            data: [
-              {
-                endpoint: `https://swift-otter-123.convex.site${preset.provisioning.resend.webhookPath}`,
-                id: "stale",
-              },
-              { endpoint: "https://other.example.com/hook", id: "other" },
-            ],
-          })
-        );
-      }
-      if (has(options, "resend-cli@2.16.0", "webhooks", "delete")) {
-        deleted.push(options.command.at(-3) ?? "");
-        return successful();
-      }
-      return await baseExecutor(options);
-    };
-
-    await provisionProject({ destination, execute, prompts: prompts([]) });
-
-    expect(deleted).toEqual(["stale"]);
-    expect(
-      await readEnvFile(
-        nodePath.join(destination, "packages/backend/.env.local")
-      )
-    ).toMatchObject({ RESEND_WEBHOOK_SECRET: "whsec_resend" });
   });
 
   test("replaces only the Stripe webhook at this deployment's URL", async () => {
@@ -1476,7 +1404,7 @@ describe("provider provisioning", () => {
         );
         return {
           exitCode: 1,
-          stderr: `request failed key=sk_test_LEAKMARK action=${actionSecret} resend=re_bootstrap_key`,
+          stderr: `request failed key=sk_test_LEAKMARK action=${actionSecret} email=${CLOUDFLARE_EMAIL_API_TOKEN}`,
           stdout: "",
         };
       }
@@ -1499,7 +1427,7 @@ describe("provider provisioning", () => {
     for (const text of [(error as Error).message, stored]) {
       expect(text).toContain("request failed key=[redacted]");
       expect(text).not.toContain("LEAKMARK");
-      expect(text).not.toContain("re_bootstrap");
+      expect(text).not.toContain(CLOUDFLARE_EMAIL_API_TOKEN);
       expect(text).not.toContain(actionSecret ?? "missing action secret");
     }
   });

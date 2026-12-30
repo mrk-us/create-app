@@ -11,7 +11,11 @@ import {
 import { PromptCancelledError, requireTerminal } from "./clack-prompts";
 
 const CONVEX_DASHBOARD_URL = "https://dashboard.convex.dev/";
-const RESEND_API_KEYS_URL = "https://resend.com/api-keys";
+const CLOUDFLARE_API_TOKENS_URL =
+  "https://dash.cloudflare.com/profile/api-tokens";
+const CLOUDFLARE_DASHBOARD_URL = "https://dash.cloudflare.com/";
+export const CLOUDFLARE_ACCOUNT_ID_PATTERN = /^[a-f0-9]{32}$/iu;
+export const DEFAULT_EMAIL_FROM = "no-reply@unremarkable.design";
 const STRIPE_DASHBOARD_URL = "https://dashboard.stripe.com/";
 export const STRIPE_TEST_KEY_PATTERN = /^(?:rk_test_|sk_test_)/u;
 
@@ -20,9 +24,9 @@ export type StripeSetupMethod = "claimable" | "dashboard";
 
 export interface ProvisionPromptClient {
   confirmProvisioning: (summary: string) => Promise<boolean>;
+  cloudflareAccountId: () => Promise<string>;
+  cloudflareEmailApiToken: () => Promise<string>;
   convexTeam: (suggestedTeam?: string) => Promise<string>;
-  resendApiKey: () => Promise<string>;
-  resendFromEmail: () => Promise<string>;
   stripeApiKey: () => Promise<string>;
   stripeClaimChoice: (
     claimUrl: string,
@@ -41,6 +45,11 @@ const unwrapPrompt = <Value>(value: Value | typeof CANCEL_SYMBOL): Value => {
 
 const required = (value: string | undefined): string | undefined =>
   value?.trim() ? undefined : "This value is required.";
+
+const cloudflareAccountId = (value: string | undefined): string | undefined =>
+  CLOUDFLARE_ACCOUNT_ID_PATTERN.test(value?.trim() ?? "")
+    ? undefined
+    : "Enter the 32-character account ID.";
 
 const email = (value: string | undefined): string | undefined => {
   const trimmed = value?.trim() ?? "";
@@ -67,6 +76,21 @@ export const clackProviderPrompts = requireTerminal<ProvisionPromptClient>(
           message: `Create these development resources?\n${summary}`,
         })
       ),
+    cloudflareAccountId: async () =>
+      unwrapPrompt(
+        await text({
+          message: `Cloudflare account ID\nCopy it from the account home at ${CLOUDFLARE_DASHBOARD_URL}`,
+          validate: cloudflareAccountId,
+        })
+      ).trim(),
+    cloudflareEmailApiToken: async () =>
+      unwrapPrompt(
+        await password({
+          mask: "•",
+          message: `Cloudflare Email Sending API token\nCreate one scoped to that account with Email Sending Edit permission at ${CLOUDFLARE_API_TOKENS_URL}`,
+          validate: required,
+        })
+      ).trim(),
     convexTeam: async (suggestedTeam) =>
       unwrapPrompt(
         await text({
@@ -74,23 +98,6 @@ export const clackProviderPrompts = requireTerminal<ProvisionPromptClient>(
           message: `Convex team slug\nFind it at ${CONVEX_DASHBOARD_URL}`,
           placeholder: "my-team",
           validate: required,
-        })
-      ).trim(),
-    resendApiKey: async () =>
-      unwrapPrompt(
-        await password({
-          mask: "•",
-          message: `Resend full-access API key\nUsed by the generated app and webhook setup. Create one at ${RESEND_API_KEYS_URL}`,
-          validate: required,
-        })
-      ).trim(),
-    resendFromEmail: async () =>
-      unwrapPrompt(
-        await text({
-          initialValue: "onboarding@resend.dev",
-          message:
-            "Resend sender email\nThe default test sender only delivers to your Resend account's address. Use a sender on a verified domain to email anyone else.",
-          validate: email,
         })
       ).trim(),
     stripeApiKey: async () => {
@@ -159,11 +166,11 @@ export const clackProviderPrompts = requireTerminal<ProvisionPromptClient>(
       ),
   },
   {
+    cloudflareAccountId: "CLOUDFLARE_ACCOUNT_ID",
+    cloudflareEmailApiToken: "CLOUDFLARE_EMAIL_API_TOKEN",
     confirmProvisioning: "--yes",
     convexTeam: "CONVEX_TEAM",
-    resendApiKey: "CREATE_APP_RESEND_API_KEY",
-    resendFromEmail: "RESEND_FROM_EMAIL",
-    stripeApiKey: "CREATE_APP_STRIPE_API_KEY",
-    stripeSetupMethod: "CREATE_APP_STRIPE_API_KEY",
+    stripeApiKey: "STRIPE_SECRET_KEY",
+    stripeSetupMethod: "STRIPE_SECRET_KEY",
   }
 );

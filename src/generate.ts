@@ -48,9 +48,10 @@ interface SkillInstallation {
 }
 
 export interface ProjectSkillStack {
+  cloudflareEmail: boolean;
   convex: boolean;
   nextjs: boolean;
-  resend: boolean;
+  reactEmail: boolean;
   stripe: boolean;
   workos: boolean;
 }
@@ -260,9 +261,18 @@ const stripeSkillInstallation = (): SkillInstallation => ({
   ],
 });
 
-const resendSkillInstallation = (): SkillInstallation => ({
-  command: addSkillsCommand("resend/resend-skills"),
-  expectedPaths: [nodePath.join(".agents", "skills", "resend", "SKILL.md")],
+const cloudflareEmailSkillInstallation = (): SkillInstallation => ({
+  command: addSkillsCommand("cloudflare/skills", "cloudflare-email-service"),
+  expectedPaths: [
+    nodePath.join(".agents", "skills", "cloudflare-email-service", "SKILL.md"),
+  ],
+});
+
+const reactEmailSkillInstallation = (): SkillInstallation => ({
+  command: addSkillsCommand("resend/resend-skills", "react-email"),
+  expectedPaths: [
+    nodePath.join(".agents", "skills", "react-email", "SKILL.md"),
+  ],
 });
 
 const projectSkillInstallations = (
@@ -282,8 +292,11 @@ const projectSkillInstallations = (
   if (stack.stripe) {
     installations.push(stripeSkillInstallation());
   }
-  if (stack.resend) {
-    installations.push(resendSkillInstallation());
+  if (stack.cloudflareEmail) {
+    installations.push(cloudflareEmailSkillInstallation());
+  }
+  if (stack.reactEmail) {
+    installations.push(reactEmailSkillInstallation());
   }
   return installations;
 };
@@ -319,12 +332,10 @@ export const detectProjectSkillStack = async (
   }
 
   return {
+    cloudflareEmail: packageNames.has("convex-cloudflare-email"),
     convex: packageNames.has("convex"),
     nextjs: packageNames.has("next"),
-    resend:
-      packageNames.has("resend") ||
-      packageNames.has("@convex-dev/resend") ||
-      [...packageNames].some((name) => name.startsWith("@resend/")),
+    reactEmail: packageNames.has("react-email"),
     stripe:
       packageNames.has("stripe") ||
       packageNames.has("@convex-dev/stripe") ||
@@ -539,11 +550,10 @@ const validateTemplatePath = async (templatePath: string): Promise<string> => {
 export const resolveTemplatePath = async (
   explicitPath?: string
 ): Promise<string> => {
-  const configuredPath = explicitPath ?? process.env.CREATE_APP_TEMPLATE_PATH;
-  if (!configuredPath) {
+  if (!explicitPath) {
     throw new Error("No local template checkout configured.");
   }
-  return await validateTemplatePath(nodePath.resolve(configuredPath));
+  return await validateTemplatePath(nodePath.resolve(explicitPath));
 };
 
 export const checkoutTemplate = async (
@@ -594,13 +604,12 @@ export const checkoutTemplate = async (
 export const resolveTemplate = async (
   explicitPath?: string
 ): Promise<TemplateCheckout> => {
-  const configuredPath = explicitPath ?? process.env.CREATE_APP_TEMPLATE_PATH;
-  if (!configuredPath) {
+  if (!explicitPath) {
     return await checkoutTemplate();
   }
   return {
     cleanup: () => Promise.resolve(),
-    path: await validateTemplatePath(nodePath.resolve(configuredPath)),
+    path: await validateTemplatePath(nodePath.resolve(explicitPath)),
     source: "local",
   };
 };
@@ -612,6 +621,12 @@ export const assertDestinationAvailable = async (
     throw new Error(`Destination already exists: ${destination}`);
   }
 };
+
+export const removeSetupFiles = async (destination: string): Promise<void> =>
+  await rm(nodePath.join(destination, ".starter"), {
+    force: true,
+    recursive: true,
+  });
 
 export const assertGeneratedProject = async (
   destination: string

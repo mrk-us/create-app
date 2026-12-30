@@ -10,7 +10,11 @@ import type {
   ProvisionPromptClient,
   StripeSetupMethod,
 } from "./provider-prompts";
-import { STRIPE_TEST_KEY_PATTERN } from "./provider-prompts";
+import {
+  CLOUDFLARE_ACCOUNT_ID_PATTERN,
+  DEFAULT_EMAIL_FROM,
+  STRIPE_TEST_KEY_PATTERN,
+} from "./provider-prompts";
 import type { SetupState } from "./setup-files";
 import {
   readEnvFile,
@@ -21,7 +25,6 @@ import {
 } from "./setup-files";
 
 const WORKOS_CLI = "workos@0.21.1";
-const RESEND_CLI = "resend-cli@2.16.0";
 const STRIPE_CLI = "@stripe/cli@1.50.5";
 const LOCAL_APP_URL = "http://localhost:3001";
 const PLACEHOLDER_WEBHOOK_SECRET_BYTES = 32;
@@ -36,7 +39,7 @@ const CONVEX_LOGGED_OUT_PATTERN = /not logged in/iu;
 const CONVEX_PROJECT_CREATED_PATTERN = /Created project (?<slug>\S+) in team/u;
 const REDACTED_SECRET = "[redacted]";
 const SECRET_ENV_NAME_PATTERN = /KEY|SECRET|TOKEN/u;
-const SECRET_TOKEN_PATTERN = /\b(?:re|rk|rkcs|sk|whsec)_[\w-]{8,}/gu;
+const SECRET_TOKEN_PATTERN = /\b(?:rk|rkcs|sk|whsec)_[\w-]{8,}/gu;
 const SECRET_MINIMUM_LENGTH = 8;
 const STRIPE_MISSING_PRODUCT_PATTERN = /resource_missing|no such product/iu;
 const STRIPE_SECRET_OUTPUT_PATTERN = /Secret key:\s+(?<key>\S+)/u;
@@ -48,7 +51,6 @@ const STAGE_LABELS: Record<string, string> = {
   "convex.initial-push":
     "Provisioning WorkOS and pushing initial Convex functions",
   "convex.project": "Creating Convex project",
-  "resend.configured": "Configuring Resend webhook",
   "stripe.portal": "Configuring Stripe customer portal",
   "stripe.prices": "Creating Stripe monthly and yearly prices",
   "stripe.product": "Creating Stripe Pro product",
@@ -92,7 +94,6 @@ interface GeneratedPreset {
   };
   provisioning?: {
     appUrl: string;
-    resend?: WebhookProvisioning;
     stripe?: StripeProvisioning;
     workos?: WebhookProvisioning;
   };
@@ -117,26 +118,27 @@ export type CommandExecutor = (
 ) => Promise<CommandResult>;
 
 export interface ProviderEnvironment {
+  cloudflareAccountId: string | undefined;
+  cloudflareEmailApiToken: string | undefined;
   convexTeam: string | undefined;
-  resendApiKey: string | undefined;
-  resendFromEmail: string | undefined;
+  emailFrom: string | undefined;
   stripeApiKey: string | undefined;
 }
 
 const PROVIDER_KEY_VARIABLES = [
-  "CREATE_APP_RESEND_API_KEY",
-  "RESEND_API_KEY",
-  "CREATE_APP_STRIPE_API_KEY",
+  "CLOUDFLARE_EMAIL_API_TOKEN",
+  "STRIPE_SECRET_KEY",
 ];
 
 // Deletes secret keys from process.env so child commands do not inherit them.
 export const takeProviderEnvironment = (): ProviderEnvironment => {
   const { env } = process;
   const environment = {
+    cloudflareAccountId: env.CLOUDFLARE_ACCOUNT_ID?.trim(),
+    cloudflareEmailApiToken: env.CLOUDFLARE_EMAIL_API_TOKEN?.trim(),
     convexTeam: env.CONVEX_TEAM,
-    resendApiKey: env.CREATE_APP_RESEND_API_KEY ?? env.RESEND_API_KEY,
-    resendFromEmail: env.RESEND_FROM_EMAIL,
-    stripeApiKey: env.CREATE_APP_STRIPE_API_KEY?.trim(),
+    emailFrom: env.EMAIL_FROM?.trim(),
+    stripeApiKey: env.STRIPE_SECRET_KEY?.trim(),
   };
   for (const name of PROVIDER_KEY_VARIABLES) {
     Reflect.deleteProperty(env, name);
@@ -145,9 +147,10 @@ export const takeProviderEnvironment = (): ProviderEnvironment => {
 };
 
 const NO_PROVIDER_ENVIRONMENT: ProviderEnvironment = {
+  cloudflareAccountId: undefined,
+  cloudflareEmailApiToken: undefined,
   convexTeam: undefined,
-  resendApiKey: undefined,
-  resendFromEmail: undefined,
+  emailFrom: undefined,
   stripeApiKey: undefined,
 };
 
@@ -161,10 +164,15 @@ export interface ProvisionOptions {
   report?: (message: string) => void;
 }
 
+interface EmailInputs {
+  CLOUDFLARE_ACCOUNT_ID: string;
+  CLOUDFLARE_EMAIL_API_TOKEN: string;
+  EMAIL_FROM: string;
+}
+
 interface ProviderInputs {
   convexTeam: string;
-  resendApiKey?: string;
-  resendFromEmail?: string;
+  email?: EmailInputs;
   stripeApiKey?: string;
   stripeEmail?: string;
   stripeSetupMethod?: StripeSetupMethod;
@@ -532,7 +540,7 @@ const collectStripeInputs = async ({
   const environmentKey = environment.stripeApiKey;
   if (environmentKey && !STRIPE_TEST_KEY_PATTERN.test(environmentKey)) {
     throw new Error(
-      "CREATE_APP_STRIPE_API_KEY must be a sandbox test key beginning with rk_test_ or sk_test_."
+      "STRIPE_SECRET_KEY must be a sandbox test key beginning with rk_test_ or sk_test_."
     );
   }
   // A key in the environment always belongs to a Dashboard sandbox.
@@ -591,48 +599,35 @@ const ensureConvexLogin = async (
   return statusAfterLogin;
 };
 
-const collectResendInputs = async ({
+const collectEmailInputs = async ({
   destination,
   environment,
-  execute,
   prompts,
-  state,
 }: {
   destination: string;
   environment: ProviderEnvironment;
-  execute: CommandExecutor;
   prompts: ProvisionPromptClient;
-  state: SetupState;
-}): Promise<Pick<ProviderInputs, "resendApiKey" | "resendFromEmail">> => {
-  await run(
-    execute,
-    { command: bunx(RESEND_CLI, "--version"), cwd: destination },
-    "Resend CLI preflight"
-  );
+}): Promise<EmailInputs> => {
   const backendEnv = await readEnvFile(
     nodePath.join(destination, "packages/backend/.env.local")
   );
-  const resendApiKey =
-    environment.resendApiKey ??
-    backendEnv.RESEND_API_KEY ??
-    (await prompts.resendApiKey());
-  const resendFromEmail =
-    state.providers?.resend?.fromEmail ??
-    environment.resendFromEmail ??
-    backendEnv.RESEND_FROM_EMAIL ??
-    (await prompts.resendFromEmail());
-  await run(
-    execute,
-    {
-      command: bunx(RESEND_CLI, "api-keys", "list", "--limit", "1", "--quiet"),
-      cwd: destination,
-      env: { RESEND_API_KEY: resendApiKey },
-    },
-    "Resend credential check"
-  );
+  const accountId =
+    environment.cloudflareAccountId ??
+    backendEnv.CLOUDFLARE_ACCOUNT_ID ??
+    (await prompts.cloudflareAccountId());
+  if (!CLOUDFLARE_ACCOUNT_ID_PATTERN.test(accountId)) {
+    throw new Error(
+      "CLOUDFLARE_ACCOUNT_ID must be the 32-character account ID from the Cloudflare dashboard."
+    );
+  }
   return {
-    ...(resendApiKey ? { resendApiKey } : {}),
-    ...(resendFromEmail ? { resendFromEmail } : {}),
+    CLOUDFLARE_ACCOUNT_ID: accountId,
+    CLOUDFLARE_EMAIL_API_TOKEN:
+      environment.cloudflareEmailApiToken ??
+      backendEnv.CLOUDFLARE_EMAIL_API_TOKEN ??
+      (await prompts.cloudflareEmailApiToken()),
+    EMAIL_FROM:
+      environment.emailFrom ?? backendEnv.EMAIL_FROM ?? DEFAULT_EMAIL_FROM,
   };
 };
 
@@ -665,16 +660,9 @@ const collectInputs = async ({
     oneTeamSlug(`${convexStatus.stdout}\n${convexStatus.stderr}`) ??
     (await prompts.convexTeam());
 
-  const resendInputs =
-    preset.selection.auth && !hasStage(state, "resend.configured")
-      ? await collectResendInputs({
-          destination,
-          environment,
-          execute,
-          prompts,
-          state,
-        })
-      : {};
+  const email = preset.selection.auth
+    ? await collectEmailInputs({ destination, environment, prompts })
+    : undefined;
   if (preset.selection.auth && !hasStage(state, "workos.webhook")) {
     await run(
       execute,
@@ -685,7 +673,7 @@ const collectInputs = async ({
 
   return {
     convexTeam,
-    ...resendInputs,
+    ...(email ? { email } : {}),
     ...(preset.selection.payments && !hasStage(state, "stripe.sandbox")
       ? await collectStripeInputs({
           destination,
@@ -701,10 +689,7 @@ const collectInputs = async ({
 const provisioningSummary = (preset: GeneratedPreset): string => {
   const resources = ["Convex project and cloud dev deployment"];
   if (preset.selection.auth) {
-    resources.push(
-      "WorkOS development environment and webhook",
-      "Resend webhook"
-    );
+    resources.push("WorkOS development environment and webhook");
   }
   if (preset.selection.payments) {
     resources.push("Stripe sandbox catalog, portal, and webhook");
@@ -871,18 +856,16 @@ const syncConvexLocalEnvironment = async ({
   return rootEnv;
 };
 
-const parseWebhookResponse = (
-  output: string,
-  provider: "Resend" | "WorkOS"
+const parseWorkosWebhookResponse = (
+  output: string
 ): { id?: string; secret: string } => {
-  const parsed = parseJson(output, `${provider} webhook creation`);
+  const parsed = parseJson(output, "WorkOS webhook creation");
   const secret = findString(
     parsed,
-    new Set(["secret", "signing_secret", "signingSecret"]),
-    provider === "Resend" ? "whsec_" : undefined
+    new Set(["secret", "signing_secret", "signingSecret"])
   );
   if (!secret) {
-    throw new Error(`${provider} did not return its webhook signing secret.`);
+    throw new Error("WorkOS did not return its webhook signing secret.");
   }
   const id = findString(parsed, new Set(["id", "webhook_id", "webhookId"]));
   return {
@@ -950,8 +933,8 @@ const createWorkosWebhook = async ({
   }
   const [existingWebhook] = matchingWebhooks;
   const webhook = existingWebhook
-    ? parseWebhookResponse(JSON.stringify(existingWebhook), "WorkOS")
-    : parseWebhookResponse(
+    ? parseWorkosWebhookResponse(JSON.stringify(existingWebhook))
+    : parseWorkosWebhookResponse(
         await run(
           execute,
           {
@@ -967,8 +950,7 @@ const createWorkosWebhook = async ({
             env: environment,
           },
           "WorkOS webhook creation"
-        ),
-        "WorkOS"
+        )
       );
   await upsertEnvFile(
     nodePath.join(destination, "packages/backend/.env.local"),
@@ -978,126 +960,6 @@ const createWorkosWebhook = async ({
   );
   state.providers ??= {};
   state.providers.workos = webhook.id ? { webhookId: webhook.id } : {};
-};
-
-const createResendResources = async ({
-  destination,
-  execute,
-  inputs,
-  preset,
-  state,
-}: {
-  destination: string;
-  execute: CommandExecutor;
-  inputs: ProviderInputs;
-  preset: GeneratedPreset;
-  state: SetupState;
-}): Promise<void> => {
-  const apiKey = inputs.resendApiKey;
-  const fromEmail = inputs.resendFromEmail;
-  const config = preset.provisioning?.resend;
-  if (!(apiKey && fromEmail && config)) {
-    throw new Error("Resend provisioning inputs are incomplete.");
-  }
-  const backendEnvPath = nodePath.join(
-    destination,
-    "packages/backend/.env.local"
-  );
-  state.providers ??= {};
-  await upsertEnvFile(backendEnvPath, {
-    RESEND_API_KEY: apiKey,
-    RESEND_FROM_EMAIL: fromEmail,
-  });
-  state.providers.resend = {
-    ...state.providers.resend,
-    fromEmail,
-  };
-
-  const backendEnv = await readEnvFile(backendEnvPath);
-  const siteUrl = requireEnvValue(
-    backendEnv,
-    "CONVEX_SITE_URL",
-    backendEnvPath
-  );
-  if (backendEnv.RESEND_WEBHOOK_SECRET) {
-    return;
-  }
-  const endpoint = `${siteUrl}${config.webhookPath}`;
-  const env = { RESEND_API_KEY: apiKey };
-  // Resend shows a signing secret only once. A webhook at this deployment's URL
-  // with no stored secret is left from an interrupted run, so replace it.
-  const listed = listData(
-    parseJson(
-      await run(
-        execute,
-        {
-          command: bunx(
-            RESEND_CLI,
-            "webhooks",
-            "list",
-            "--limit",
-            "100",
-            "--quiet"
-          ),
-          cwd: destination,
-          env,
-        },
-        "Resend webhook lookup"
-      ),
-      "Resend webhook lookup"
-    )
-  );
-  await Promise.all(
-    listed
-      .filter((entry) => entry.endpoint === endpoint)
-      .map((entry) =>
-        run(
-          execute,
-          {
-            command: bunx(
-              RESEND_CLI,
-              "webhooks",
-              "delete",
-              String(entry.id),
-              "--yes",
-              "--quiet"
-            ),
-            cwd: destination,
-            env,
-          },
-          "Resend webhook replacement"
-        )
-      )
-  );
-  const webhookCommand = bunx(
-    RESEND_CLI,
-    "webhooks",
-    "create",
-    "--endpoint",
-    endpoint,
-    "--events",
-    ...config.events,
-    "--quiet"
-  );
-  const webhook = parseWebhookResponse(
-    await run(
-      execute,
-      {
-        command: webhookCommand,
-        cwd: destination,
-        env,
-      },
-      "Resend webhook creation"
-    ),
-    "Resend"
-  );
-  await upsertEnvFile(backendEnvPath, {
-    RESEND_WEBHOOK_SECRET: webhook.secret,
-  });
-  state.providers.resend = {
-    ...state.providers.resend,
-    ...(webhook.id ? { webhookId: webhook.id } : {}),
-  };
 };
 
 const stripe = (profile: string | undefined, ...args: string[]): string[] =>
@@ -1178,7 +1040,7 @@ const setupStripeSandbox = async ({
   report: (message: string) => void;
   state: SetupState;
 }): Promise<void> => {
-  const profileName = `create-app-${preset.project.slug}`;
+  const profileName = preset.project.slug;
   const method = inputs.stripeSetupMethod;
   if (method === "dashboard") {
     const secretKey = inputs.stripeApiKey;
@@ -1509,11 +1371,9 @@ const ensureStripePrice = async ({
       ...(typeof archivedId === "string"
         ? [
             "--transfer-lookup-key=true",
-            `--idempotency=create-app-${preset.project.slug}-${price.lookupKey}-${archivedId}`,
+            `--idempotency=${preset.project.slug}-${price.lookupKey}-${archivedId}`,
           ]
-        : [
-            `--idempotency=create-app-${preset.project.slug}-${price.lookupKey}`,
-          ]),
+        : [`--idempotency=${preset.project.slug}-${price.lookupKey}`]),
     ],
     `Stripe ${price.interval} price creation`
   );
@@ -1557,7 +1417,7 @@ const configureStripePortal = async ({
       "--features.subscription-cancel.enabled=true",
       "--features.subscription-cancel.mode=at_period_end",
       "--confirm",
-      `--idempotency=create-app-${preset.project.slug}-portal`,
+      `--idempotency=${preset.project.slug}-portal`,
     ],
     "Stripe portal configuration"
   );
@@ -1728,7 +1588,7 @@ const configureConvex = async ({
     name: "convex.deployment",
     report,
     runStageAction: async () => {
-      const reference = `${team}:${project}:dev/create-app`;
+      const reference = `${team}:${project}:dev/app`;
       const command = convexCommand(
         "deployment",
         "create",
@@ -1947,9 +1807,9 @@ const finalEnvironment = async (
           "WORKOS_ACTION_SECRET",
           "WORKOS_CLIENT_ID",
           "WORKOS_WEBHOOK_SECRET",
-          "RESEND_API_KEY",
-          "RESEND_WEBHOOK_SECRET",
-          "RESEND_FROM_EMAIL",
+          "CLOUDFLARE_ACCOUNT_ID",
+          "CLOUDFLARE_EMAIL_API_TOKEN",
+          "EMAIL_FROM",
           "APP_URL",
         ]
       : []),
@@ -2021,14 +1881,16 @@ export const provisionProject = async ({
     throw error;
   });
   // Saved here so a failure in an earlier stage does not ask again on resume.
-  if (inputs.resendApiKey && inputs.resendFromEmail) {
+  if (inputs.email) {
     await upsertEnvFile(
       nodePath.join(destination, "packages/backend/.env.local"),
-      {
-        RESEND_API_KEY: inputs.resendApiKey,
-        RESEND_FROM_EMAIL: inputs.resendFromEmail,
-      }
+      { ...inputs.email }
     );
+    state.providers = {
+      ...state.providers,
+      email: { from: inputs.email.EMAIL_FROM },
+    };
+    await writeSetupState(destination, state);
   }
   if (inputs.stripeApiKey) {
     await upsertEnvFile(
@@ -2070,32 +1932,6 @@ export const provisionProject = async ({
             execute,
             preset,
             rootEnv,
-            state,
-          });
-        }
-      },
-      state,
-    });
-    await runStage({
-      destination,
-      name: "resend.configured",
-      report,
-      runStageAction: async () => {
-        const backendEnv = await readEnvFile(
-          nodePath.join(destination, "packages/backend/.env.local")
-        );
-        if (
-          !(
-            backendEnv.RESEND_API_KEY &&
-            backendEnv.RESEND_WEBHOOK_SECRET &&
-            backendEnv.RESEND_FROM_EMAIL
-          )
-        ) {
-          await createResendResources({
-            destination,
-            execute,
-            inputs,
-            preset,
             state,
           });
         }

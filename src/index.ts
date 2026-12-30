@@ -27,6 +27,7 @@ import {
   installProject,
   installProjectSkills,
   isProjectPrepared,
+  removeSetupFiles,
   resolveTemplate,
   typecheckProject,
 } from "./generate";
@@ -163,7 +164,7 @@ const COMMIT_RESULTS: Record<CommitProjectResult, string> = {
 // The Convex AI files install after provider setup, then everything commits.
 const finishProject = async (
   destination: string,
-  enabled = true
+  { complete, enabled }: { complete: boolean; enabled: boolean }
 ): Promise<void> => {
   const { convex } = await detectProjectSkillStack(destination);
   let aiFileFailures: string[] = [];
@@ -184,6 +185,9 @@ const finishProject = async (
       title: "Creating initial commit",
     },
   ]);
+  if (enabled && complete) {
+    await removeSetupFiles(destination);
+  }
   warnSkillFailures(aiFileFailures);
 };
 
@@ -207,10 +211,11 @@ const printProviderNotes = (state: SetupState | null): void => {
       "Claim the Stripe sandbox"
     );
   }
-  if (state?.providers?.resend?.fromEmail === "onboarding@resend.dev") {
+  const sender = state?.providers?.email?.from;
+  if (sender) {
     note(
-      "The Resend test sender can only deliver to the email address associated with your Resend account. Configure a verified domain before sending to other recipients.",
-      "Resend test sender"
+      `The app sends email from ${sender}. Cloudflare delivers it only once Email Sending is enabled for that domain. To use another sender, set EMAIL_FROM in packages/backend/.env.local and on the Convex deployment.\n\nhttps://developers.cloudflare.com/email-service/get-started/send-emails/`,
+      "Cloudflare Email Sending"
     );
   }
 };
@@ -228,7 +233,7 @@ const selectionSummary = (
   const capabilities = [
     selection.capability === "plain" ? null : "Convex",
     selection.capability === "auth" || selection.capability === "stripe"
-      ? "WorkOS and Resend"
+      ? "WorkOS and Cloudflare Email Service"
       : null,
     selection.capability === "stripe" ? "Stripe" : null,
     selection.electron ? "Electron" : null,
@@ -272,7 +277,7 @@ const run = async (): Promise<void> => {
         command.yes,
         providerEnvironment
       );
-      await finishProject(destination);
+      await finishProject(destination, { complete: true, enabled: true });
       return providerState;
     });
     printProviderNotes(state);
@@ -333,6 +338,8 @@ const run = async (): Promise<void> => {
   }
 
   const providers = requiredProviders(request.selection);
+  const needsResume =
+    command.skipInstall || (providers.length > 0 && command.skipProvision);
   await withResumeHint(destination, async () => {
     if (!command.skipInstall) {
       await assertGitIdentity(destination);
@@ -353,11 +360,12 @@ const run = async (): Promise<void> => {
       );
     }
 
-    await finishProject(destination, !command.skipInstall);
+    await finishProject(destination, {
+      complete: !needsResume,
+      enabled: !command.skipInstall,
+    });
   });
 
-  const needsResume =
-    command.skipInstall || (providers.length > 0 && command.skipProvision);
   note(
     [
       ...(needsResume ? [resumeCommand(destination)] : []),

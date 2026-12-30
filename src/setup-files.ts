@@ -30,9 +30,8 @@ export interface SetupState {
     slug: string;
   };
   providers?: {
-    resend?: {
-      fromEmail?: string;
-      webhookId?: string;
+    email?: {
+      from: string;
     };
     stripe?: {
       accountId?: string;

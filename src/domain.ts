@@ -195,10 +195,10 @@ export const requiredProviders = (selection: ProjectSelection): string[] => {
       return ["Convex"];
     }
     case "auth": {
-      return ["Convex", "WorkOS", "Resend"];
+      return ["Convex", "WorkOS", "Cloudflare"];
     }
     case "stripe": {
-      return ["Convex", "WorkOS", "Resend", "Stripe"];
+      return ["Convex", "WorkOS", "Cloudflare", "Stripe"];
     }
     default: {
       const exhaustive: never = selection.capability;

@@ -31,9 +31,10 @@ Options:
 
 Environment, read instead of prompting:
   CONVEX_TEAM                 Convex team slug, when the account has several
-  CREATE_APP_RESEND_API_KEY   Resend full-access API key
-  RESEND_FROM_EMAIL           Resend sender, such as onboarding@resend.dev
-  CREATE_APP_STRIPE_API_KEY   Stripe sandbox key (rk_test_ or sk_test_)`;
+  CLOUDFLARE_ACCOUNT_ID       Cloudflare account ID
+  CLOUDFLARE_EMAIL_API_TOKEN  Cloudflare token with Email Sending Edit permission
+  EMAIL_FROM                  Sender, no-reply@unremarkable.design by default
+  STRIPE_SECRET_KEY           Stripe sandbox key (rk_test_ or sk_test_)`;
 
 const nextArgument = (args: string[], index: number, flag: string): string => {
   const value = args[index + 1];

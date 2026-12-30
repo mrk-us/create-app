@@ -235,6 +235,6 @@ describe("composer mapping", () => {
         kind: "product",
         marketing: false,
       })
-    ).toEqual(["Convex", "WorkOS", "Resend", "Stripe"]);
+    ).toEqual(["Convex", "WorkOS", "Cloudflare", "Stripe"]);
   });
 });

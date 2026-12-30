@@ -95,9 +95,10 @@ describe("template integration", () => {
     ];
     const nextjsCommand = addSkill("vercel/next.js");
     const emptyStack = {
+      cloudflareEmail: false,
       convex: false,
       nextjs: false,
-      resend: false,
+      reactEmail: false,
       stripe: false,
       workos: false,
     };
@@ -110,20 +111,23 @@ describe("template integration", () => {
     expect(
       commandTexts({
         ...emptyStack,
+        cloudflareEmail: true,
         convex: true,
-        resend: true,
+        reactEmail: true,
         workos: true,
       })
     ).toEqual([
       ...baseCommands,
       addSkill("workos/skills"),
-      addSkill("resend/resend-skills"),
+      addSkill("cloudflare/skills", "cloudflare-email-service"),
+      addSkill("resend/resend-skills", "react-email"),
     ]);
     expect(
       commandTexts({
+        cloudflareEmail: true,
         convex: true,
         nextjs: true,
-        resend: true,
+        reactEmail: true,
         stripe: true,
         workos: true,
       })
@@ -132,7 +136,8 @@ describe("template integration", () => {
       nextjsCommand,
       addSkill("workos/skills"),
       addSkill("https://docs.stripe.com"),
-      addSkill("resend/resend-skills"),
+      addSkill("cloudflare/skills", "cloudflare-email-service"),
+      addSkill("resend/resend-skills", "react-email"),
     ]);
   });
 
@@ -151,9 +156,10 @@ describe("template integration", () => {
     );
 
     expect(await detectProjectSkillStack(destination)).toEqual({
+      cloudflareEmail: false,
       convex: true,
       nextjs: false,
-      resend: false,
+      reactEmail: false,
       stripe: false,
       workos: false,
     });
@@ -453,9 +459,10 @@ describe("template integration", () => {
     expect(electronBuilder).toContain("appId: com.acme-books.app");
     expect(electronBuilder).toContain('productName: "Acme \\"Books\\""');
     expect(await detectProjectSkillStack(destination)).toEqual({
+      cloudflareEmail: true,
       convex: true,
       nextjs: false,
-      resend: true,
+      reactEmail: true,
       stripe: false,
       workos: true,
     });
